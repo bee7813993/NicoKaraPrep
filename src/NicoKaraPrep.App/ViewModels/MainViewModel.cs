@@ -1945,6 +1945,7 @@ public partial class MainViewModel : ObservableObject
         collisionSettings.LineDisplayCs = BuildLineDisplayOverrides(exclude);
         collisionSettings.LineShowBeginCs = BuildManualShowBegins();
         collisionSettings.LineAreas = CurrentLineAreas();
+        collisionSettings.SingleLineAreas = CurrentSingleLineAreas(); // 1 行だけのページの行は、比べる段に出たときの場所
         collisionSettings.SingleLineRows = CurrentSingleLineRows(); // 1 行だけのページの段は字幕のプレビューと同じ
         var collisions = PageRowCollisionValidator.Validate(Document, collisionSettings);
         foreach (var issue in collisions) AddPairIssue(issue);

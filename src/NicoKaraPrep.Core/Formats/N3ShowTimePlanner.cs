@@ -40,8 +40,8 @@ public sealed class N3ShowTimeSettings
 
     /// <summary>
     /// 行の画面上の場所（行の添字 → 描画範囲・文字の枠・ページのレイアウト。字幕のプレビューと同じ並べ方）。
-    /// 前後のページの行は、場所で組にして詰める（<see cref="N3RowPlacement.Paired"/>: 同じ段は描画範囲が少しでも重なれば組、
-    /// 段が違えばレイアウトが違うページの間で文字の枠が重なるときだけ組。ニコカラメーカー3 には無い NicoKaraPrep の機能）。
+    /// 前後のページの行は、場所で組にして詰める（<see cref="N3RowPlacement.Paired"/>: レイアウトが同じページの間は同じ段で描画範囲が
+    /// 少しでも重なれば組、レイアウトが違うページの間は段に関係なく文字の枠が重なるときだけ組。ニコカラメーカー3 には無い NicoKaraPrep の機能）。
     /// null = ニコカラメーカー3 と同じく段だけで組にする。場所の無い行も段だけで決める（<see cref="N3RowPlacement.Pairs"/>）。
     /// 1 行だけのページの行は、<see cref="SingleLineAreas"/> があればそちらを使う。
     /// </summary>

@@ -34,14 +34,15 @@ public static class N3RowPlacement
 {
     /// <summary>
     /// 場所の分かっている前の行（段 <paramref name="prevRow"/>）と次の行（段 <paramref name="nextRow"/>）が組か。
-    /// 同じ段なら、描画範囲（ルビ・縁込み）が少しでも重なれば組。
-    /// 段が違えば、前後のページのレイアウトが同じなら組にしない（上下に隣り合う段のルビ・縁が触れるのはレイアウトどおり）。
-    /// レイアウトが違えば、文字の枠が重なるときだけ組（ほかの段の行が同じ場所に来るとき）。
+    /// 前後のページのレイアウトが同じなら、同じ段で描画範囲（ルビ・縁・飾り込み）が少しでも重なれば組。段が違えば組にしない
+    /// （上下に隣り合う段のルビ・縁が触れるのはレイアウトどおり）。
+    /// レイアウトが違えば、段に関係なく文字の枠が重なるときだけ組（段の数え方がレイアウトごとなので、同じ段でも画面の位置は違う。
+    /// ほかの段の行が同じ場所に来るときは組、別の高さに出る行のルビ・縁・飾りが触れるだけなら組にしない）。
     /// </summary>
     public static bool Paired(N3LineArea prev, int prevRow, N3LineArea next, int nextRow) =>
-        prevRow == nextRow
-            ? prev.Ink.Overlaps(next.Ink)
-            : prev.Layout != next.Layout && prev.Box.Overlaps(next.Box);
+        prev.Layout == next.Layout
+            ? prevRow == nextRow && prev.Ink.Overlaps(next.Ink)
+            : prev.Box.Overlaps(next.Box);
 
     /// <summary>
     /// 前のページの行と次のページの行の組（前の行, 次の行）。

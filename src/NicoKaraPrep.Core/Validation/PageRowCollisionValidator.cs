@@ -61,11 +61,18 @@ public sealed class PageCollisionSettings
 
     /// <summary>
     /// 行の画面上の場所（描画範囲・文字の枠・ページのレイアウト）。前後のページの行は、場所で組にして比べる
-    /// （<see cref="N3RowPlacement.Paired"/>: 同じ段は描画範囲が少しでも重なれば組、段が違えばレイアウトが違うページの間で
-    /// 文字の枠が重なるときだけ組。組にならない行は別の場所に出るので知らせない。
+    /// （<see cref="N3RowPlacement.Paired"/>: レイアウトが同じページの間は同じ段で描画範囲が少しでも重なれば組、
+    /// レイアウトが違うページの間は段に関係なく文字の枠が重なるときだけ組。組にならない行は別の場所に出るので知らせない。
     /// ニコカラメーカー3 には無い NicoKaraPrep の機能。null = 段だけで組にする。場所の無い行も段だけで決める）。
+    /// 1 行だけのページの行は、<see cref="SingleLineAreas"/> があればそちらを使う。
     /// </summary>
     public IReadOnlyDictionary<int, N3LineArea>? LineAreas { get; set; }
+
+    /// <summary>
+    /// 1 行だけのページの行の、下の段と上の段の場所（<see cref="LineAreas"/> を使うときだけ使う。上から対応付けでは使わない）。
+    /// 比べる段（<see cref="SingleLineRows"/> など）が 2 なら上の段、1 なら下の段の場所で組にする（表示時刻の計算と同じ）。
+    /// </summary>
+    public IReadOnlyDictionary<int, N3SingleLineAreas>? SingleLineAreas { get; set; }
 
     /// <summary>
     /// 1 行だけのページの行が画面の何段目（下から）に出るか（行の添字 → 段。字幕のプレビューで決めたもの）。
@@ -180,9 +187,12 @@ public static class PageRowCollisionValidator
             rowMaps[i] = PageRowMap.Build(pages, i, settings.AlignFromTop, DisplayEnd, DisplayStart, settings.SingleLinePromoteGapCs, settings.SingleLineRows);
         }
 
-        // 場所が分かる行どうしは場所で組にする（場所を使わなければ同じ段どうし）
+        // 場所が分かる行どうしは場所で組にする（場所を使わなければ同じ段どうし）。1 行だけのページの行は、比べる段に出たときの場所
         Func<int, int, N3LineArea?>? areaAt = settings.LineAreas is { } la
-            ? (line, _) => la.TryGetValue(line, out var a) ? a : null
+            ? (line, row) =>
+                !settings.AlignFromTop && settings.SingleLineAreas?.TryGetValue(line, out var single) == true
+                    ? (row >= 2 ? single.Raised : single.Lower)
+                    : la.TryGetValue(line, out var a) ? a : null
             : null;
         for (int p = 0; p + 1 < pages.Count; p++)
         {

@@ -71,6 +71,47 @@ public class N3RowPlacementTests
     }
 
     [Fact]
+    public void 組_レイアウトが違えば同じ段でも文字の枠で決める()
+    {
+        // 前のページ（レイアウト 1）の行は、次のページ（レイアウト 0）の同じ段の行より上の高さに出る。
+        // 文字の枠は 50px 離れているが、縁・飾りの分を足した描画範囲は 20px 重なる
+        var upper = Area(Row(705, 760), Row(600, 720), layout: 1);
+        var lower = Area(Row(740, 900), Row(770, 880), layout: 0);
+        Assert.False(N3RowPlacement.Paired(upper, 2, lower, 2));
+        // 文字の枠が重なれば、段に関係なく組
+        Assert.True(N3RowPlacement.Paired(upper with { Box = Row(600, 790) }, 2, lower, 2));
+        Assert.True(N3RowPlacement.Paired(upper with { Box = Row(600, 790) }, 2, lower, 1));
+        // レイアウトが同じなら今までどおり、同じ段は描画範囲で決める
+        Assert.True(N3RowPlacement.Paired(upper with { Layout = 0 }, 2, lower, 2));
+    }
+
+    [Fact]
+    public void ページ衝突_1行だけのページは比べる段に出たときの場所で組にする()
+    {
+        // 1 行だけのページ（0 行目）→ 2 行のページ（2・3 行目）。0 行目の表示終了 12500 が、2 行目・3 行目の表示開始より後
+        var doc = Lyrics(
+            "[00:10:00]あ[00:12:00]",
+            "",
+            "[00:11:50]い[00:14:00]",
+            "[00:12:00]き[00:13:50]");
+        var lowerOfSingle = Area(Row(800, 900), layout: 1);   // 下の段のままなら、次のページの上の段（2 行目）と同じ場所
+        var raisedOfSingle = Area(Row(500, 600), layout: 1);  // 上の段に上げると、どの行とも重ならない
+        var settings = new PageCollisionSettings
+        {
+            SingleLineRows = new Dictionary<int, int> { [0] = 2 },
+            LineAreas = new Dictionary<int, N3LineArea> { [0] = lowerOfSingle, [2] = Area(Row(800, 900)), [3] = Area(Row(950, 1050)) },
+        };
+        // 上の段の場所が分からなければ、行の場所（下の段）で比べる
+        Assert.Contains(PageRowCollisionValidator.Validate(doc, settings), i => i.LineIndex == 2 && i.RelatedLineIndex == 0);
+        // 上の段に上げる行は、上の段の場所で比べる（重ならないので知らせない）
+        settings.SingleLineAreas = new Dictionary<int, N3SingleLineAreas> { [0] = new(lowerOfSingle, raisedOfSingle) };
+        Assert.Empty(PageRowCollisionValidator.Validate(doc, settings));
+        // 下の段のままの行は、下の段の場所で比べる
+        settings.SingleLineRows = new Dictionary<int, int> { [0] = 1 };
+        Assert.Contains(PageRowCollisionValidator.Validate(doc, settings), i => i.LineIndex == 2 && i.RelatedLineIndex == 0);
+    }
+
+    [Fact]
     public void 表示時刻_別の場所に出る行は詰めない_重なる行は今までどおり()
     {
         var doc = TwoPages();
