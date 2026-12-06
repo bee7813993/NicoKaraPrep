@@ -138,7 +138,7 @@ internal static class TaggedTextCommon
         }
     }
 
-    private static bool MatchesAt(List<CharUnit> chars, int start, string parent, out int matchLen)
+    internal static bool MatchesAt(List<CharUnit> chars, int start, string parent, out int matchLen)
     {
         matchLen = 0;
         int pos = 0;
@@ -156,7 +156,7 @@ internal static class TaggedTextCommon
         return true;
     }
 
-    private static int? FirstTimeInRange(List<CharUnit> chars, int start, int len)
+    internal static int? FirstTimeInRange(List<CharUnit> chars, int start, int len)
     {
         for (int k = 0; k < len; k++)
         {
