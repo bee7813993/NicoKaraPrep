@@ -234,7 +234,7 @@ public static class N3ProjWriter
         }
         int height = source["BackgroundHeight"]?.GetValue<int>() ?? options.ScreenHeight;
         if (height <= 0) height = 1080;
-        ApplyMedia(source, options.MediaPath, projectDir, ver);
+        ApplyMedia(source, options.MediaPath, projectDir, ver, warnings);
 
         // ---- フォント設定 ----
         if (root["LyricsFonts"] is not JsonArray fonts)
@@ -736,8 +736,14 @@ public static class N3ProjWriter
 
     // ------------------------------------------------------------ 背景素材
 
-    private static readonly string[] MovieExts = { ".mp4", ".avi", ".wmv" };
+    /// <summary>ニコカラメーカー3 のヘルプにある、背景の動画の形式（WebM は VP9 ビデオ拡張機能を入れれば使える、とヘルプにある）。</summary>
+    private static readonly string[] MovieExts = { ".mp4", ".avi", ".wmv", ".webm" };
+
+    /// <summary>ニコカラメーカー3 のヘルプにある、音声の形式。</summary>
     private static readonly string[] SoundExts = { ".m4a", ".mp3", ".wav", ".wma" };
+
+    /// <summary>音声として扱う拡張子（ニコカラメーカー3 のヘルプに無いものも含む。これ以外は動画として扱う）。</summary>
+    private static readonly string[] AnySoundExts = { ".m4a", ".mp3", ".wav", ".wma", ".aac", ".flac", ".ogg", ".oga", ".opus" };
 
     private static JsonObject NewSourceInfo(int width, int height, string ver)
     {
@@ -760,29 +766,81 @@ public static class N3ProjWriter
         return o;
     }
 
-    private static void ApplyMedia(JsonObject source, string? mediaPath, string projectDir, string ver)
+    /// <summary>
+    /// 背景素材にメディア再生パネルのファイルを入れる（未設定ならベースのまま）。
+    /// 動画なら背景の動画にする。ベースが別の動画なら、ベースの音声（動画＋別の音声・音声トラック）は別の曲のものなので外す。
+    /// 音声なら背景色＋音声トラックにし、ベースの動画は外す（ベースがすでにその音声を使っていれば、ベースのまま）。
+    /// ニコカラメーカー3 のヘルプに無い形式でも入れ、<paramref name="warnings"/> で知らせる（ベースの別の曲の動画が残るよりよいため）。
+    /// </summary>
+    private static void ApplyMedia(JsonObject source, string? mediaPath, string projectDir, string ver, List<string> warnings)
     {
         if (string.IsNullOrWhiteSpace(mediaPath)) return;
         string ext = Path.GetExtension(mediaPath).ToLowerInvariant();
-        if (MovieExts.Contains(ext))
+        string file = Path.GetFileName(mediaPath);
+        if (!AnySoundExts.Contains(ext))
         {
+            bool sameMovie = SameMediaPath(source["MoviePath"], mediaPath, projectDir);
             source["SourceKind"] = 0;
             source["MoviePath"] = mediaPath;
             source["MovieRelativePath"] = RelativePath(projectDir, mediaPath);
+            if (!sameMovie) ClearSound(source);
+            if (!MovieExts.Contains(ext))
+            {
+                warnings.Add($"背景の動画「{file}」は、ニコカラメーカー3 のヘルプにある形式（MP4・AVI・WMV）ではありません。ニコカラメーカー3 で開けないときは MP4 に変換してください");
+            }
             return;
         }
-        if (SoundExts.Contains(ext) && string.IsNullOrEmpty(source["MoviePath"]?.GetValue<string>()))
+
+        if (!SoundExts.Contains(ext))
         {
-            source["SourceKind"] = 3; // 背景色
-            var track = new JsonObject
-            {
-                ["Path"] = mediaPath,
-                ["RelativePath"] = RelativePath(projectDir, mediaPath),
-                ["AudioStreamIndex"] = 0,
-                ["Name"] = null,
-            };
-            AddIdentity(track, ver, NoTime, "");
-            source["SoundTrackList"] = new JsonArray(track);
+            warnings.Add($"音声「{file}」は、ニコカラメーカー3 のヘルプにある形式（M4A・MP3・WAVE・WMA）ではありません。ニコカラメーカー3 で開けないときは M4A などに変換してください");
+        }
+        bool sameSound = SameMediaPath(source["SoundPath"], mediaPath, projectDir)
+            || (source["SoundTrackList"] is JsonArray list && list.Any(t => SameMediaPath(t?["Path"], mediaPath, projectDir)));
+        bool hasMovie = source["MoviePath"] is JsonValue mv && mv.TryGetValue(out string? movie) && !string.IsNullOrEmpty(movie);
+        bool plusSound = source["MoviePlusSound"] is JsonValue ps && ps.TryGetValue(out bool plus) && plus;
+        if (sameSound && hasMovie && !plusSound)
+        {
+            sameSound = false; // 音声は残っているが使っていない（動画の音声で鳴らしている）ベース
+        }
+        if (sameSound) return;
+
+        source["SourceKind"] = 3; // 背景色
+        source["MoviePath"] = null;
+        source["MovieRelativePath"] = "";
+        ClearSound(source);
+        var track = new JsonObject
+        {
+            ["Path"] = mediaPath,
+            ["RelativePath"] = RelativePath(projectDir, mediaPath),
+            ["AudioStreamIndex"] = 0,
+            ["Name"] = null,
+        };
+        AddIdentity(track, ver, NoTime, "");
+        source["SoundTrackList"] = new JsonArray(track);
+    }
+
+    /// <summary>背景素材の音声（動画＋別の音声・音声トラック・古い形式の音声のパス）を外す。</summary>
+    private static void ClearSound(JsonObject source)
+    {
+        source["MoviePlusSound"] = false;
+        source["SoundTrackList"] = new JsonArray();
+        source["SoundPath"] = null;
+        if (source.ContainsKey("SoundRelativePath")) source["SoundRelativePath"] = "";
+    }
+
+    /// <summary>背景素材のパス（相対パスならプロジェクトのフォルダから）が <paramref name="path"/> と同じファイルか。</summary>
+    private static bool SameMediaPath(JsonNode? node, string path, string projectDir)
+    {
+        if (node is not JsonValue v || !v.TryGetValue(out string? s) || string.IsNullOrWhiteSpace(s)) return false;
+        try
+        {
+            string a = Path.IsPathRooted(s) ? Path.GetFullPath(s) : Path.GetFullPath(Path.Combine(projectDir, s));
+            return string.Equals(a, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 

@@ -298,6 +298,82 @@ public class N3ProjWriterTests
         new(new N3ProjExportTab { Name = name, Document = doc, LyricsPath = path }, path, LrcFormat.Write(doc), DateTime.Now);
 
     [Fact]
+    public void 背景素材_メディア再生パネルのファイルを入れベースの別の曲の動画と音声は残さない()
+    {
+        var doc = Doc("[00:01:00]歌[00:02:00]");
+        // ベース: 別の曲の動画＋別の音声
+        JsonObject Base(Action<JsonObject>? edit = null)
+        {
+            var scratch = new N3ProjExportOptions { MediaPath = @"C:\other\base.mp4" };
+            var root = N3ProjWriter.BuildProjectJson(@"C:\other\base.n3proj", new[] { Tab("メイン", doc, @"C:\other\base.lrc") }, scratch, null, new List<string>(), out _, out _);
+            var src = root["SourceInfo"]!.AsObject();
+            src["MoviePlusSound"] = true;
+            src["SoundTrackList"] = new JsonArray(new JsonObject { ["Path"] = @"C:\other\base.m4a", ["RelativePath"] = "base.m4a" });
+            src["SoundPath"] = @"C:\other\old.m4a";
+            src["SoundRelativePath"] = "old.m4a";
+            edit?.Invoke(src);
+            return root;
+        }
+        (JsonObject Source, List<string> Warnings) Export(string? media, JsonObject? baseRoot)
+        {
+            var warnings = new List<string>();
+            var root = N3ProjWriter.BuildProjectJson(@"C:\v\song.n3proj", new[] { Tab("メイン", doc, @"C:\v\song.lrc") },
+                new N3ProjExportOptions { MediaPath = media }, baseRoot, warnings, out _, out _);
+            return (root["SourceInfo"]!.AsObject(), warnings);
+        }
+        static string? Str(JsonNode? n) => n?.GetValue<string>();
+        static List<string?> Tracks(JsonObject s) => s["SoundTrackList"]!.AsArray().Select(t => Str(t?["Path"])).ToList();
+
+        // 別の動画: 動画を入れ、ベースの音声は外す
+        var (movie, w1) = Export(@"C:\v\song.mp4", Base());
+        Assert.Equal((0, @"C:\v\song.mp4", "song.mp4"), (movie["SourceKind"]!.GetValue<int>(), Str(movie["MoviePath"]), Str(movie["MovieRelativePath"])));
+        Assert.False(movie["MoviePlusSound"]!.GetValue<bool>());
+        Assert.Empty(Tracks(movie));
+        Assert.Null(movie["SoundPath"]);
+        Assert.Equal("", Str(movie["SoundRelativePath"]));
+        Assert.Empty(w1);
+
+        // ベースと同じ動画: 動画＋別の音声はベースのまま
+        var (same, _) = Export(@"C:\other\base.mp4", Base());
+        Assert.True(same["MoviePlusSound"]!.GetValue<bool>());
+        Assert.Equal(new[] { @"C:\other\base.m4a" }, Tracks(same));
+
+        // 音声: 背景色＋音声トラック。ベースの動画は外す
+        var (sound, w2) = Export(@"C:\v\song.m4a", Base());
+        Assert.Equal(3, sound["SourceKind"]!.GetValue<int>());
+        Assert.Null(sound["MoviePath"]);
+        Assert.Equal("", Str(sound["MovieRelativePath"]));
+        Assert.False(sound["MoviePlusSound"]!.GetValue<bool>());
+        Assert.Equal(new[] { @"C:\v\song.m4a" }, Tracks(sound));
+        Assert.Equal("song.m4a", Str(sound["SoundTrackList"]![0]!["RelativePath"]));
+        Assert.Null(sound["SoundPath"]);
+        Assert.Empty(w2);
+
+        // ベースがその音声を動画＋別の音声で使っていれば、ベースのまま
+        var (plus, _) = Export(@"C:\other\base.m4a", Base());
+        Assert.Equal((0, @"C:\other\base.mp4"), (plus["SourceKind"]!.GetValue<int>(), Str(plus["MoviePath"])));
+        Assert.Equal(new[] { @"C:\other\base.m4a" }, Tracks(plus));
+        // 動画の音声で鳴らしているベースに残っているだけなら、背景色＋その音声にする
+        var (unused, _) = Export(@"C:\other\base.m4a", Base(s => s["MoviePlusSound"] = false));
+        Assert.Equal(3, unused["SourceKind"]!.GetValue<int>());
+        Assert.Null(unused["MoviePath"]);
+
+        // ヘルプに無い形式も入れて知らせる
+        var (mkv, w3) = Export(@"C:\v\song.mkv", Base());
+        Assert.Equal(@"C:\v\song.mkv", Str(mkv["MoviePath"]));
+        Assert.Contains(w3, w => w.Contains("song.mkv"));
+        var (flac, w4) = Export(@"C:\v\song.flac", Base());
+        Assert.Equal(3, flac["SourceKind"]!.GetValue<int>());
+        Assert.Equal(new[] { @"C:\v\song.flac" }, Tracks(flac));
+        Assert.Contains(w4, w => w.Contains("song.flac"));
+
+        // 未設定ならベースのまま
+        var (none, _) = Export(null, Base());
+        Assert.Equal(@"C:\other\base.mp4", Str(none["MoviePath"]));
+        Assert.True(none["MoviePlusSound"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void プロジェクト全体_ベース無しでも必要な項目がそろう()
     {
         var doc = Doc("@Emoji=（花帆）,a.png", "[00:01:00]（花帆）[00:01:00]歌[00:02:00]", "[00:02:00]詞[00:03:00]");
