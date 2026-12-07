@@ -74,6 +74,38 @@ public static class N3RowPlacement
         return pairs;
     }
 
+    /// <summary>
+    /// ページ <paramref name="nextPage"/> の行と、それより前のページの行の組（前の行, 次の行）。
+    /// 場所を使うとき（<paramref name="areaAt"/> が null でない）は、すぐ前のページに組になる行の無い次の行を、さらに前のページへさかのぼり、
+    /// 組になる行のある一番近いページの行と組にする（すぐ前のページの行が別の場所に出る（1 行だけで別の高さに出るなど）とき、
+    /// 2 ページ以上前の同じ場所の行がまだ出ているあいだに次の行が出ないように）。
+    /// 場所を使わなければ、すぐ前のページの同じ段どうしだけ（<see cref="Pairs"/>。ニコカラメーカー3 と同じ）。
+    /// 並びは次の行の段の順、同じ次の行の中は前の行の段の順。
+    /// </summary>
+    /// <param name="pageAt">ページ番号からそのページの行と段を返す（行の無いページは空）。</param>
+    /// <param name="nextPage">次のページの番号（0 始まり）。</param>
+    /// <param name="areaAt">行とその段から場所を返す（分からなければ null）。</param>
+    public static List<(int Prev, int Next)> PairsWithEarlier(
+        Func<int, IEnumerable<(int Line, int Row)>> pageAt,
+        int nextPage,
+        Func<int, int, N3LineArea?>? areaAt)
+    {
+        if (nextPage <= 0) return new();
+        if (areaAt is null) return Pairs(pageAt(nextPage - 1), pageAt(nextPage), null);
+        var pairs = new List<(int, int)>();
+        foreach (var next in pageAt(nextPage).OrderBy(x => x.Row))
+        {
+            for (int p = nextPage - 1; p >= 0; p--)
+            {
+                var found = Pairs(pageAt(p), new[] { next }, areaAt);
+                if (found.Count == 0) continue;
+                pairs.AddRange(found);
+                break;
+            }
+        }
+        return pairs;
+    }
+
     /// <summary>行の段の説明（例: 「下から2行目」。前の行と次の行の段が違えば「下から2行目→1行目」）。</summary>
     public static string RowLabel(bool alignFromTop, int prevRow, int nextRow)
     {

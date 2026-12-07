@@ -63,7 +63,8 @@ public sealed class PageCollisionSettings
     /// 行の画面上の場所（描画範囲・文字の枠・ページのレイアウト）。前後のページの行は、場所で組にして比べる
     /// （<see cref="N3RowPlacement.Paired"/>: レイアウトが同じページの間は同じ段で描画範囲が少しでも重なれば組、
     /// レイアウトが違うページの間は段に関係なく文字の枠が重なるときだけ組。組にならない行は別の場所に出るので知らせない。
-    /// ニコカラメーカー3 には無い NicoKaraPrep の機能。null = 段だけで組にする。場所の無い行も段だけで決める）。
+    /// すぐ前のページに同じ場所の行が無い行は、さらに前のページの同じ場所の行と比べる（<see cref="N3RowPlacement.PairsWithEarlier"/>）。
+    /// ニコカラメーカー3 には無い NicoKaraPrep の機能。null = すぐ前のページの同じ段だけで組にする。場所の無い行も段だけで決める）。
     /// 1 行だけのページの行は、<see cref="SingleLineAreas"/> があればそちらを使う。
     /// </summary>
     public IReadOnlyDictionary<int, N3LineArea>? LineAreas { get; set; }
@@ -182,23 +183,29 @@ public static class PageRowCollisionValidator
         }
 
         var rowMaps = new Dictionary<int, int>[pages.Count];
+        var rowOf = new Dictionary<int, int>();   // 行 → 段
+        var pageOf = new Dictionary<int, int>();  // 行 → ページ
         for (int i = 0; i < pages.Count; i++)
         {
             rowMaps[i] = PageRowMap.Build(pages, i, settings.AlignFromTop, DisplayEnd, DisplayStart, settings.SingleLinePromoteGapCs, settings.SingleLineRows);
+            foreach (var (row, line) in rowMaps[i])
+            {
+                rowOf[line] = row;
+                pageOf[line] = i;
+            }
         }
 
-        // 場所が分かる行どうしは場所で組にする（場所を使わなければ同じ段どうし）。1 行だけのページの行は、比べる段に出たときの場所
+        // 場所が分かる行どうしは場所で組にする（場所を使わなければ同じ段どうし）。1 行だけのページの行は、比べる段に出たときの場所。
+        // 場所で組にするときは、すぐ前のページに同じ場所の行が無い行は、さらに前のページの同じ場所の行と比べる（表示時刻の計算と同じ）
         Func<int, int, N3LineArea?>? areaAt = settings.LineAreas is { } la
             ? (line, row) =>
                 !settings.AlignFromTop && settings.SingleLineAreas?.TryGetValue(line, out var single) == true
                     ? (row >= 2 ? single.Raised : single.Lower)
                     : la.TryGetValue(line, out var a) ? a : null
             : null;
-        for (int p = 0; p + 1 < pages.Count; p++)
+        for (int q = 1; q < pages.Count; q++)
         {
-            var pairs = N3RowPlacement.Pairs(
-                rowMaps[p].Select(x => (x.Value, x.Key)), rowMaps[p + 1].Select(x => (x.Value, x.Key)), areaAt);
-            var rowOf = rowMaps[p].Concat(rowMaps[p + 1]).ToDictionary(x => x.Value, x => x.Key);
+            var pairs = N3RowPlacement.PairsWithEarlier(k => rowMaps[k].Select(x => (x.Value, x.Key)), q, areaAt);
             foreach (var (prevLineIdx, nextLineIdx) in pairs)
             {
                 if (DisplayEnd(prevLineIdx) is not int displayEnd) continue;
@@ -215,7 +222,7 @@ public static class PageRowCollisionValidator
                     severity,
                     "ページ衝突",
                     nextLineIdx,
-                    $"ページ{p + 1}→{p + 2} {rowLabel}: 前行の表示終了 {TimeTag.Format(displayEnd)} > " +
+                    $"ページ{pageOf[prevLineIdx] + 1}→{q + 1} {rowLabel}: 前行の表示終了 {TimeTag.Format(displayEnd)} > " +
                     $"次行の表示開始 {TimeTag.Format(displayStart)}（重なり {overlap / 100.0:F2} 秒{allowedNote}、" +
                     $"{prevLineIdx + 1}行目 と {nextLineIdx + 1}行目）",
                     RelatedLineIndex: prevLineIdx));
