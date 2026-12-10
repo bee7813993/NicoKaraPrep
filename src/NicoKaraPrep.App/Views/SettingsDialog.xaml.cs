@@ -35,12 +35,12 @@ public sealed partial class SettingsDialog : ContentDialog
         PlaceholderBox.Text = settings.PlaceholderChar;
         SeekSecondsBox.Value = settings.SeekSeconds;
         McpBox.IsChecked = settings.McpEnabled;
+        N3AutoImportNearbyBox.IsChecked = settings.N3AutoImportNearby;
 
         AutoReloadLyricsBox.IsChecked = settings.AutoReloadLyrics;
         N3AutoImportBox.IsChecked = settings.N3AutoImport;
         var items = settings.N3AutoImportItems;
         AutoCheckFontBox.IsChecked = items.CheckFont;
-        AutoLineTimesBox.IsChecked = items.LineTimes;
         AutoLineShowBox.IsChecked = items.LineShowTimes;
         AutoPageLayoutBox.IsChecked = items.PageLayouts;
         AutoLineActionsBox.IsChecked = items.LineActions;
@@ -92,12 +92,12 @@ public sealed partial class SettingsDialog : ContentDialog
         _settings.PlaceholderChar = PlaceholderBox.Text.Trim();
         _settings.SeekSeconds = ToDouble(SeekSecondsBox.Value, 3.0);
         _settings.McpEnabled = McpBox.IsChecked == true;
+        _settings.N3AutoImportNearby = N3AutoImportNearbyBox.IsChecked == true;
         _settings.AutoReloadLyrics = AutoReloadLyricsBox.IsChecked == true;
         _settings.N3AutoImport = N3AutoImportBox.IsChecked == true;
         _settings.N3AutoImportItems = new N3AutoImportItems
         {
             CheckFont = AutoCheckFontBox.IsChecked == true,
-            LineTimes = AutoLineTimesBox.IsChecked == true,
             LineShowTimes = AutoLineShowBox.IsChecked == true,
             PageLayouts = AutoPageLayoutBox.IsChecked == true,
             LineActions = AutoLineActionsBox.IsChecked == true,

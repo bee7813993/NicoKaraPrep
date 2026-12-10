@@ -300,7 +300,7 @@ public partial class MainViewModel
         return new N3ProjImportChoices
         {
             CheckFont = true,
-            LineTimes = s.LineTimes.Count > 0,
+            LineTimes = matched > 0 && s.LineTimes.Count > 0, // 実際の表示区間は、行の表示時刻と一緒に取り込む（読み込み確認画面と同じ）
             Timing = false,
             LineShowTimes = matched > 0,
             PageLayouts = matched > 0 && CountPageLayoutImports(preview) > 0,
@@ -318,8 +318,8 @@ public partial class MainViewModel
         var items = Settings.N3AutoImportItems;
         var choices = DefaultN3ProjImportChoices(preview);
         choices.CheckFont &= items.CheckFont;
-        choices.LineTimes &= items.LineTimes;
         choices.LineShowTimes &= items.LineShowTimes;
+        choices.LineTimes &= choices.LineShowTimes;
         choices.PageLayouts &= items.PageLayouts;
         choices.LineActions &= items.LineActions;
         choices.ExportBase &= items.ExportBase;

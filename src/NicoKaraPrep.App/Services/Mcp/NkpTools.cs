@@ -117,7 +117,7 @@ internal sealed class NkpTools
         [Description("プロジェクトの歌詞ファイルも開く（false: 今開いている歌詞に設定だけ読み込む）")] bool openLyrics = true,
         [Description("別の歌詞を開いていても、保存していない変更を捨ててプロジェクトの歌詞を開く")] bool force = false,
         [Description("字幕フォントと画面サイズを取り込む（横幅チェック・プレビュー用）")] bool checkFont = true,
-        [Description("ニコカラメーカーが計算した実際の表示区間をページ衝突チェックに使う")] bool lineTimes = true,
+        [Description("ニコカラメーカーが計算した実際の表示区間をページ衝突チェックに使う（読み込み確認画面では「行の表示時刻」と一緒に取り込む）")] bool lineTimes = true,
         [Description("表示時刻の設定値（ワイプ前・後・表示間隔・上段）をプロジェクトから推定して取り込む")] bool timing = false,
         [Description("行ごとの表示時刻を読み込んだ値として持たせる（省くと、歌詞が一致する行があれば持たせる）")] bool? lineShowTimes = null,
         [Description("ページのレイアウトを、自動で選ぶものと違うページだけ手動指定として取り込む")] bool pageLayouts = true,

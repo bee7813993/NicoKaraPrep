@@ -11,10 +11,10 @@ public sealed class N3AutoImportItems
     /// <summary>字幕フォントと画面サイズ（確認画面の「字幕フォントと画面サイズを、既定にする」）。</summary>
     public bool CheckFont { get; set; } = true;
 
-    /// <summary>実際の表示区間（ページ衝突チェックに使う）。</summary>
-    public bool LineTimes { get; set; } = true;
-
-    /// <summary>行の表示時刻（ニコカラメーカー3 で変わった行だけ、読み込んだ値として持たせる）。</summary>
+    /// <summary>
+    /// 行の表示時刻（ニコカラメーカー3 で変わった行だけ、読み込んだ値として持たせる）。ニコカラメーカーが計算した実際の表示区間
+    /// （ページ衝突チェック用）も一緒に読み直す（読み込み確認画面と同じ。以前は別の項目だった）。
+    /// </summary>
     public bool LineShowTimes { get; set; } = true;
 
     /// <summary>ページのレイアウト（自動で選ぶものと違うページを、ページごとの手動指定に）。</summary>

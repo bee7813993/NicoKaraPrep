@@ -298,7 +298,8 @@ public partial class MainViewModel
         if (choices.LineTimes)
         {
             _n3projLineTimes = preview.Tabs.Any(t => t.TimedLineCount > 0) ? preview.Tabs : null;
-            if (!auto) done.Add($"実際の表示区間 {preview.Settings.LineTimes.Count} 行分"); // 自動の取り込みでは、いつも読み直すので知らせない
+            // 自動の取り込みでは、いつも読み直すので知らせない。行の表示時刻と一緒に取り込んだとき（読み込み確認画面）は、表示時刻の知らせに含める
+            if (!auto && !choices.LineShowTimes) done.Add($"実際の表示区間 {preview.Settings.LineTimes.Count} 行分");
         }
 
         // 4) 表示時刻 → 歌詞が同じ行すべてに、読み込んだ値としてそのまま持たせる（自動調整は「表示時刻の自動調整」で実行する）。
