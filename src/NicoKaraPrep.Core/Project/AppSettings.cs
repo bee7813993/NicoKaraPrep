@@ -135,7 +135,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// 歌詞ファイルを開いたとき、同じフォルダに n3proj が 1 つだけあれば
-    /// 「字幕フォントと画面サイズ」「実際の表示区間」を自動で読み込む。
+    /// 「字幕フォントと画面サイズ」「実際の表示区間」を自動で読み込む（ファイル > 設定 の「字幕の既定」で切り替える）。
     /// </summary>
     public bool N3AutoImportNearby { get; set; } = true;
 

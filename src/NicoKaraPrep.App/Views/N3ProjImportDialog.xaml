@@ -8,190 +8,274 @@
     CloseButtonText="キャンセル"
     DefaultButton="Primary">
 
+    <!--
+        項目は「この曲に読み込む」（ほかの曲に影響しない）と「アプリ全体に取り込む」（ほかの曲にも効く）の 2 つの組に分け、1 項目 1 行
+        （チェック・名前・取り込む中身の短い説明・ⓘ）。長い説明は行のツールチップ（コードで設定）。取り込むものが無い項目は行を出さず、
+        いちばん下の NothingText にまとめる。
+    -->
     <ContentDialog.Resources>
-        <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
-            <Setter Property="Margin" Value="0,8,0,0" />
-        </Style>
         <Style x:Key="ItemDetail" TargetType="TextBlock">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
         </Style>
+        <Style x:Key="GroupTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}" />
+        <Style x:Key="GroupNote" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <!-- 1 項目の行（下に区切り線） -->
+        <Style x:Key="ItemRow" TargetType="Grid">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="ColumnSpacing" Value="8" />
+            <Setter Property="Padding" Value="0,2" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="ItemBox" TargetType="CheckBox">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ItemValue" TargetType="TextBlock">
+            <Setter Property="Grid.Column" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Style>
+        <Style x:Key="InfoIcon" TargetType="FontIcon">
+            <Setter Property="Grid.Column" Value="3" />
+            <Setter Property="Glyph" Value="&#xE946;" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+        </Style>
     </ContentDialog.Resources>
 
     <ScrollViewer MaxHeight="700" Padding="0,0,12,0">
-        <StackPanel Spacing="6" MinWidth="700">
+        <StackPanel Spacing="2" MinWidth="680">
 
-            <StackPanel Spacing="2">
+            <!-- プロジェクトの概要 -->
+            <StackPanel Spacing="2" Margin="0,0,0,6">
                 <TextBlock x:Name="FileNameText" Style="{ThemeResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
                 <TextBlock x:Name="SummaryText" Style="{StaticResource ItemDetail}" />
                 <TextBlock x:Name="LyricsMatchText" Style="{StaticResource ItemDetail}" />
             </StackPanel>
 
-            <!-- チェック・プレビュー -->
-            <TextBlock Text="チェック・プレビュー" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="CheckFontBox">
-                <StackPanel>
-                    <TextBlock Text="字幕フォントと画面サイズを、既定にする（フォント設定が当たらない行の見た目・横幅と、ベースが無いときの画面の横幅）" TextWrapping="Wrap" />
-                    <TextBlock x:Name="CheckFontDetail" Style="{StaticResource ItemDetail}" />
+            <!-- この曲に読み込む -->
+            <StackPanel x:Name="SongGroup" Spacing="0">
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,8,0,4">
+                    <TextBlock Text="この曲に読み込む" Style="{StaticResource GroupTitle}" />
+                    <TextBlock Text="ほかの曲には影響しません" Style="{StaticResource GroupNote}" />
                 </StackPanel>
-            </CheckBox>
-            <CheckBox x:Name="LineTimesBox">
-                <StackPanel>
-                    <TextBlock Text="ページ衝突チェックに、ニコカラメーカーが計算した実際の表示区間を使う" TextWrapping="Wrap" />
-                    <TextBlock x:Name="LineTimesDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
+                <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-            <!-- アイコン・動画 -->
-            <TextBlock Text="アイコン・動画" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="IconsBox" Click="OnIconsClick">
-                <StackPanel>
-                    <TextBlock x:Name="IconsTitle" Text="アイコン（@Emoji）を取り込む" TextWrapping="Wrap" />
-                    <TextBlock
-                        Style="{StaticResource ItemDetail}"
-                        Text="プロジェクトに保存されているアイコンの定義（ワイプ前・後の画像と Zoom などのオプション）をパレットに取り込みます。同じ文字列のアイコンは置き換え、パレットの位置はそのままです。" />
-                </StackPanel>
-            </CheckBox>
-            <StackPanel x:Name="IconPanel" Margin="28,0,0,0" Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <ComboBox x:Name="IconTargetBox" MinWidth="260" SelectionChanged="OnIconTargetChanged">
-                        <ComboBoxItem Content="この曲専用（歌詞ファイルと一緒に保存）" />
-                        <ComboBoxItem Content="アプリ共通（全曲で使う）" />
-                    </ComboBox>
-                    <Button Content="すべて選択" FontSize="12" Padding="8,3" Click="OnSelectAllIconsClick" />
-                    <Button Content="すべて解除" FontSize="12" Padding="8,3" Click="OnSelectNoIconsClick" />
-                </StackPanel>
-                <ListView
-                    x:Name="IconList"
-                    MaxHeight="280"
-                    SelectionMode="None"
-                    ItemsSource="{x:Bind IconRows}">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:N3ImportIconRow">
-                            <Grid ColumnSpacing="8" Padding="0,1">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="36" />
-                                    <ColumnDefinition Width="190" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="170" />
-                                    <ColumnDefinition Width="100" />
-                                </Grid.ColumnDefinitions>
-                                <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" Padding="0" />
-                                <Image Grid.Column="1" Source="{x:Bind Thumb}" Width="32" Height="28" Stretch="Uniform" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind FileText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind PathTip}" />
-                                <TextBlock Grid.Column="4" Text="{x:Bind OptionsText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind OptionsText}" />
-                                <TextBlock Grid.Column="5" Text="{x:Bind StatusText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel>
-            <CheckBox x:Name="MediaBox">
-                <StackPanel>
-                    <TextBlock Text="背景素材の動画をメディア再生に使う" TextWrapping="Wrap" />
-                    <TextBlock x:Name="MediaDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
+                <Grid x:Name="LineShowRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="LineShowBox" Content="行の表示時刻" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="LineShowValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
 
-            <!-- 表示時刻 -->
-            <TextBlock Text="表示時刻" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="TimingBox" Click="OnTimingClick">
-                <StackPanel>
-                    <TextBlock Text="表示時刻の設定値（ワイプ前・ワイプ後・表示間隔・上段の表示）を取り込む" TextWrapping="Wrap" />
-                    <TextBlock x:Name="TimingDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
-            <CheckBox x:Name="LineShowBox">
-                <StackPanel>
-                    <TextBlock Text="ニコカラメーカーの表示時刻を、そのまま読み込む（全行）" TextWrapping="Wrap" />
-                    <TextBlock x:Name="LineShowDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
+                <Grid x:Name="PageLayoutRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="PageLayoutBox" Content="ページのレイアウト" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="PageLayoutValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
 
-            <!-- レイアウト・字幕アクション -->
-            <TextBlock Text="レイアウト・字幕アクション" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="PageLayoutBox">
-                <StackPanel>
-                    <TextBlock Text="ニコカラメーカーで設定したページのレイアウトを、ページごとの手動指定として取り込む" TextWrapping="Wrap" />
-                    <TextBlock x:Name="PageLayoutDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
-            <CheckBox x:Name="LineActionsBox" AutomationProperties.Name="字幕アクションを取り込む">
-                <StackPanel>
-                    <TextBlock x:Name="LineActionsTitle" Text="字幕アクションを取り込む" TextWrapping="Wrap" />
-                    <TextBlock x:Name="LineActionsDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
+                <Grid x:Name="LineActionsRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="LineActionsBox" Content="字幕アクション" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="LineActionsValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
 
-            <!-- n3proj 書き出し -->
-            <TextBlock Text="n3proj 書き出し" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="BaseBox">
-                <StackPanel>
-                    <TextBlock Text="書き出しのベースにする" TextWrapping="Wrap" />
-                    <TextBlock x:Name="BaseDetail" Style="{StaticResource ItemDetail}" />
-                </StackPanel>
-            </CheckBox>
+                <Grid x:Name="MediaRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="MediaBox" Content="背景素材の動画" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="MediaValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
 
-            <!-- フォント設定 -->
-            <TextBlock Text="フォント設定" Style="{StaticResource SectionTitle}" />
-            <CheckBox x:Name="FontSetsBox" Click="OnFontSetsClick">
-                <StackPanel>
-                    <TextBlock x:Name="FontSetsTitle" Text="フォント設定を NicoKaraPrep に取り込む" TextWrapping="Wrap" />
-                    <TextBlock
-                        Style="{StaticResource ItemDetail}"
-                        Text="アプリ共通のフォント設定に取り込みます（同じ名前の設定は置き換え、それ以外は追加）。配色（単色・グラデーション・ミルフィーユ・画像と不透明度）・6 種類の文字のフォント・縁取り・文字飾り・テンプレートとの連動をすべて取り込みます。取り込んだあとはフォント設定ビュー（F3）で編集できます。" />
-                </StackPanel>
-            </CheckBox>
-            <StackPanel x:Name="FontSetPanel" Margin="28,0,0,0" Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <Button Content="すべて選択" FontSize="12" Padding="8,3" Click="OnSelectAllFontsClick" />
-                    <Button Content="すべて解除" FontSize="12" Padding="8,3" Click="OnSelectNoFontsClick" />
-                </StackPanel>
-                <ListView
-                    x:Name="FontSetList"
-                    MaxHeight="230"
-                    SelectionMode="None"
-                    ItemsSource="{x:Bind FontRows}">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="local:N3ImportFontRow">
-                            <Grid ColumnSpacing="8" Padding="0,1">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="170" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="56" />
-                                    <ColumnDefinition Width="30" />
-                                    <ColumnDefinition Width="30" />
-                                    <ColumnDefinition Width="60" />
-                                </Grid.ColumnDefinitions>
-                                <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" Padding="0" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind FontText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind SizeText}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <Border Grid.Column="4" Width="26" Height="16" CornerRadius="2" BorderThickness="1" VerticalAlignment="Center"
-                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{x:Bind AfterBrush}"
-                                        ToolTipService.ToolTip="{x:Bind AfterTip}" />
-                                <Border Grid.Column="5" Width="26" Height="16" CornerRadius="2" BorderThickness="1" VerticalAlignment="Center"
-                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{x:Bind BeforeBrush}"
-                                        ToolTipService.ToolTip="{x:Bind BeforeTip}" />
-                                <TextBlock Grid.Column="6" Text="{x:Bind ActionText}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
+                <Grid x:Name="BaseRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="BaseBox" Content="書き出しのベース" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="BaseValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
             </StackPanel>
 
-            <!-- 自動読み込み -->
-            <Border Margin="0,10,0,0" Padding="0,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
-                <CheckBox x:Name="AutoBox">
-                    <TextBlock
-                        TextWrapping="Wrap"
-                        Text="歌詞ファイルを開いたとき、同じフォルダにプロジェクトが 1 つだけあれば「字幕フォントと画面サイズ」「実際の表示区間」を自動で読み込む" />
-                </CheckBox>
-            </Border>
+            <!-- アプリ全体に取り込む -->
+            <StackPanel x:Name="AppGroup" Spacing="0">
+                <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,14,0,4">
+                    <TextBlock x:Name="AppGroupTitle" Text="アプリ全体に取り込む" Style="{StaticResource GroupTitle}" />
+                    <TextBlock x:Name="AppGroupNote" Text="ほかの曲にも効きます" Style="{StaticResource GroupNote}" />
+                </StackPanel>
+                <Border BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                <Grid x:Name="CheckFontRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="CheckFontBox" Content="字幕フォントと画面サイズ" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="CheckFontValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
+
+                <Grid x:Name="IconsRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="IconsBox" Content="アイコン（@Emoji）" Style="{StaticResource ItemBox}" Click="OnIconsClick" />
+                    <TextBlock x:Name="IconsValue" Style="{StaticResource ItemValue}" />
+                    <HyperlinkButton x:Name="IconsPickButton" Grid.Column="2" Padding="6,2" Click="OnIconsPickClick" AutomationProperties.Name="アイコンを選ぶ">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock x:Name="IconsPickText" Text="選ぶ" FontSize="12" />
+                            <FontIcon x:Name="IconsPickGlyph" Glyph="&#xE70D;" FontSize="10" />
+                        </StackPanel>
+                    </HyperlinkButton>
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
+                <StackPanel x:Name="IconPanel" Margin="28,4,0,6" Spacing="4" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ComboBox x:Name="IconTargetBox" MinWidth="260" SelectionChanged="OnIconTargetChanged" AutomationProperties.Name="アイコンの取り込み先">
+                            <ComboBoxItem Content="この曲専用（歌詞ファイルと一緒に保存）" />
+                            <ComboBoxItem Content="アプリ共通（全曲で使う）" />
+                        </ComboBox>
+                        <Button Content="すべて選択" FontSize="12" Padding="8,3" Click="OnSelectAllIconsClick" />
+                        <Button Content="すべて解除" FontSize="12" Padding="8,3" Click="OnSelectNoIconsClick" />
+                    </StackPanel>
+                    <ListView
+                        x:Name="IconList"
+                        MaxHeight="280"
+                        SelectionMode="None"
+                        ItemsSource="{x:Bind IconRows}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:N3ImportIconRow">
+                                <Grid ColumnSpacing="8" Padding="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="36" />
+                                        <ColumnDefinition Width="190" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="100" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" Padding="0" />
+                                    <Image Grid.Column="1" Source="{x:Bind Thumb}" Width="32" Height="28" Stretch="Uniform" />
+                                    <TextBlock Grid.Column="2" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <TextBlock Grid.Column="3" Text="{x:Bind FileText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind PathTip}" />
+                                    <TextBlock Grid.Column="4" Text="{x:Bind OptionsText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="{x:Bind OptionsText}" />
+                                    <TextBlock Grid.Column="5" Text="{x:Bind StatusText, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+
+                <Grid x:Name="FontSetsRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="FontSetsBox" Content="フォント設定" Style="{StaticResource ItemBox}" Click="OnFontSetsClick" />
+                    <TextBlock x:Name="FontSetsValue" Style="{StaticResource ItemValue}" />
+                    <HyperlinkButton x:Name="FontSetsPickButton" Grid.Column="2" Padding="6,2" Click="OnFontSetsPickClick" AutomationProperties.Name="フォント設定を選ぶ">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock x:Name="FontSetsPickText" Text="選ぶ" FontSize="12" />
+                            <FontIcon x:Name="FontSetsPickGlyph" Glyph="&#xE70D;" FontSize="10" />
+                        </StackPanel>
+                    </HyperlinkButton>
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
+                <StackPanel x:Name="FontSetPanel" Margin="28,4,0,6" Spacing="4" Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button Content="すべて選択" FontSize="12" Padding="8,3" Click="OnSelectAllFontsClick" />
+                        <Button Content="すべて解除" FontSize="12" Padding="8,3" Click="OnSelectNoFontsClick" />
+                    </StackPanel>
+                    <ListView
+                        x:Name="FontSetList"
+                        MaxHeight="280"
+                        SelectionMode="None"
+                        ItemsSource="{x:Bind FontRows}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="local:N3ImportFontRow">
+                                <Grid ColumnSpacing="8" Padding="0,1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="56" />
+                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="60" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox IsChecked="{x:Bind IsSelected, Mode=TwoWay}" MinWidth="0" Padding="0" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                    <TextBlock Grid.Column="2" Text="{x:Bind FontText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Grid.Column="3" Text="{x:Bind SizeText}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Border Grid.Column="4" Width="26" Height="16" CornerRadius="2" BorderThickness="1" VerticalAlignment="Center"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{x:Bind AfterBrush}"
+                                            ToolTipService.ToolTip="{x:Bind AfterTip}" />
+                                    <Border Grid.Column="5" Width="26" Height="16" CornerRadius="2" BorderThickness="1" VerticalAlignment="Center"
+                                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{x:Bind BeforeBrush}"
+                                            ToolTipService.ToolTip="{x:Bind BeforeTip}" />
+                                    <TextBlock Grid.Column="6" Text="{x:Bind ActionText}" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+
+                <Grid x:Name="TimingRow" Style="{StaticResource ItemRow}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="24" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox x:Name="TimingBox" Content="表示時刻の設定値" Style="{StaticResource ItemBox}" />
+                    <TextBlock x:Name="TimingValue" Style="{StaticResource ItemValue}" />
+                    <FontIcon Style="{StaticResource InfoIcon}" />
+                </Grid>
+            </StackPanel>
+
+            <!-- 取り込むものが無い項目 -->
+            <TextBlock x:Name="NothingText" Style="{StaticResource ItemDetail}" Margin="0,10,0,0" />
         </StackPanel>
     </ScrollViewer>
 </ContentDialog>
