@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) => SaveWindowBounds();
         InitializeViewSwitching();
         InitializeMcp();
+        InitializeExternalFileWatch(); // 開いた歌詞ファイル・n3proj のほかのアプリでの更新（コマンドライン引数のファイルを開くより前に）
 
         _validateTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         _validateTimer.Interval = TimeSpan.FromMilliseconds(400);

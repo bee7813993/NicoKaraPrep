@@ -266,6 +266,7 @@ public sealed partial class N3ProjImportDialog : ContentDialog
         AutoBox.IsChecked = settings.N3AutoImportNearby;
 
         // ---- 初期選択 ----
+        // （ニコカラメーカー3 で保存されたときの自動の取り込み MainViewModel.DefaultN3ProjImportChoices も同じ決め方。変えたら両方を直す）
         if (focus == N3ProjImportFocus.FontSets)
         {
             FontSetsBox.IsChecked = FontRows.Count > 0;

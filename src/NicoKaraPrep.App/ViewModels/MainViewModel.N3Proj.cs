@@ -550,6 +550,7 @@ public partial class MainViewModel
 
         settings.OutputPath = projectPath;
         N3ProjSettings = settings;
+        RememberFileStamp(projectPath); // 書き出した中身を覚える（このアプリの書き出しは、ニコカラメーカー3 での保存に数えない）
         Settings.N3LastBasePath = basePath ?? "";
         Settings.Save();
         SaveProject();

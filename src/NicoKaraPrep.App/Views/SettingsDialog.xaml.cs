@@ -36,8 +36,32 @@ public sealed partial class SettingsDialog : ContentDialog
         SeekSecondsBox.Value = settings.SeekSeconds;
         McpBox.IsChecked = settings.McpEnabled;
 
+        AutoReloadLyricsBox.IsChecked = settings.AutoReloadLyrics;
+        N3AutoImportBox.IsChecked = settings.N3AutoImport;
+        var items = settings.N3AutoImportItems;
+        AutoCheckFontBox.IsChecked = items.CheckFont;
+        AutoLineTimesBox.IsChecked = items.LineTimes;
+        AutoLineShowBox.IsChecked = items.LineShowTimes;
+        AutoPageLayoutBox.IsChecked = items.PageLayouts;
+        AutoLineActionsBox.IsChecked = items.LineActions;
+        AutoBaseBox.IsChecked = items.ExportBase;
+        AutoIconsBox.IsChecked = items.Icons;
+        AutoMediaBox.IsChecked = items.Media;
+        AutoTimingBox.IsChecked = items.Timing;
+        AutoFontSetsBox.IsChecked = items.FontSets;
+        UpdateN3AutoImportItems();
+
         PrimaryButtonClick += (_, _) => ApplyToSettings();
     }
+
+    /// <summary>自動で取り込むのをやめているあいだは、項目を選べなくする（選んだものは覚えておく）。</summary>
+    private void UpdateN3AutoImportItems()
+    {
+        bool on = N3AutoImportBox.IsChecked == true;
+        foreach (var box in N3AutoImportItemsGrid.Children.OfType<CheckBox>()) box.IsEnabled = on;
+    }
+
+    private void OnN3AutoImportClick(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) => UpdateN3AutoImportItems();
 
     /// <summary>「AI エージェントと連携...」で閉じたか（設定は保存済み。閉じたあとに MainWindow が登録の画面を開く）。</summary>
     public bool OpenAgentLinkRequested { get; private set; }
@@ -68,6 +92,21 @@ public sealed partial class SettingsDialog : ContentDialog
         _settings.PlaceholderChar = PlaceholderBox.Text.Trim();
         _settings.SeekSeconds = ToDouble(SeekSecondsBox.Value, 3.0);
         _settings.McpEnabled = McpBox.IsChecked == true;
+        _settings.AutoReloadLyrics = AutoReloadLyricsBox.IsChecked == true;
+        _settings.N3AutoImport = N3AutoImportBox.IsChecked == true;
+        _settings.N3AutoImportItems = new N3AutoImportItems
+        {
+            CheckFont = AutoCheckFontBox.IsChecked == true,
+            LineTimes = AutoLineTimesBox.IsChecked == true,
+            LineShowTimes = AutoLineShowBox.IsChecked == true,
+            PageLayouts = AutoPageLayoutBox.IsChecked == true,
+            LineActions = AutoLineActionsBox.IsChecked == true,
+            ExportBase = AutoBaseBox.IsChecked == true,
+            Icons = AutoIconsBox.IsChecked == true,
+            Media = AutoMediaBox.IsChecked == true,
+            Timing = AutoTimingBox.IsChecked == true,
+            FontSets = AutoFontSetsBox.IsChecked == true,
+        };
         _settings.Save();
     }
 

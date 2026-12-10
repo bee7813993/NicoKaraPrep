@@ -23,6 +23,12 @@ public partial class TabState : ObservableObject
     /// </summary>
     public string? CopyFilePath { get; set; }
 
+    /// <summary>
+    /// このタブの歌詞が <see cref="CopyFilePath"/> のファイルと同じ中身だったときの歌詞の書き方（分からなければ null）。
+    /// ほかのアプリでそのファイルが更新されたとき、保存していない歌詞の変更があるかを見るのに使う（MainViewModel.ExternalFiles.cs）。
+    /// </summary>
+    public string? CopySyncKey { get; set; }
+
     public DocumentFormat Format { get; set; } = DocumentFormat.Lrc;
 
     public bool IsModified { get; set; }

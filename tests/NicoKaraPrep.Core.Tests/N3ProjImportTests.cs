@@ -109,6 +109,39 @@ public class N3ProjImportTests : IDisposable
     }
 
     [Fact]
+    public void 自動の取り込み_ニコカラメーカー3で直した行だけを読み込んだ値にし_手で指定した値は崩さない()
+    {
+        var doc = Song();
+        var show = new N3ShowTimeSettings { LeadMs = 1500, TailMs = 800, IntervalMs = 300 };
+        // 書き出す前に手で指定していた行（書き出しではこの値を書き、ニコカラメーカー3 でもそのまま）
+        int manualLine = 3; // 「おか」
+        doc.Lines[manualLine].ShowEndCs = N3ShowTimePlanner.Plan(doc, show)[manualLine].EndMs / 10 + 30;
+        doc.Lines[manualLine].ShowEndOrigin = ShowTimeOrigin.Manual;
+
+        int editedEnd = 0;
+        string path = ExportAndEdit(doc, show, lines =>
+        {
+            var line = LyricLine(lines, 4);
+            editedEnd = line["ShowEndTime"]!.GetValue<int>() + 1000;
+            line["ShowEndTime"] = editedEnd;
+        });
+        var preview = N3ProjImport.Analyze(path);
+        var (_, matched) = N3ProjImport.FindSource(doc, "メイン", preview.Tabs);
+
+        var target = doc.Clone();
+        var touched = N3ProjImport.LoadChangedShowTimes(target, matched, show);
+        int editedLine = 6;
+        Assert.Equal(new[] { editedLine }, touched.ToArray());
+        Assert.Equal(editedEnd / 10, target.Lines[editedLine].ShowEndCs);
+        Assert.Equal(ShowTimeOrigin.Loaded, target.Lines[editedLine].ShowEndOrigin);
+        Assert.Equal(ShowTimeOrigin.Manual, target.Lines[manualLine].ShowEndOrigin); // 手で指定した値はそのまま
+        Assert.Null(target.Lines[0].ShowBeginCs); // 自動計算の行は自動のまま
+
+        // もう一度取り込んでも（同じプロジェクトをまた保存しても）何も変わらない
+        Assert.Empty(N3ProjImport.LoadChangedShowTimes(target, matched, show));
+    }
+
+    [Fact]
     public void 照合_歌詞を直した行は対応せずそれ以外は順番どおりに対応する()
     {
         var doc = Song();

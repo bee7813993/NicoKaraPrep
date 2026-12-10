@@ -44,6 +44,42 @@
             <TextBlock Text="メディア再生" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
             <NumberBox x:Name="SeekSecondsBox" Header="Z / X（Ctrl+←/→）でシークする秒数" Minimum="0.5" Maximum="60" SmallChange="0.5" SpinButtonPlacementMode="Inline" />
 
+            <TextBlock Text="ほかのアプリでの更新" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
+            <StackPanel Spacing="2">
+                <CheckBox x:Name="AutoReloadLyricsBox" Content="歌詞ファイル（rlf・lrc など）がほかのアプリで更新されたら、自動で読み直す" />
+                <TextBlock TextWrapping="Wrap" Margin="28,0,0,0" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="RhythmicaLyrics などで直して保存した歌詞・タイミングを読み直します。行の設定（表示時刻・フォント・レイアウトなど）とタブ分けは、歌詞が同じ行に引き継ぎます。歌詞ファイルに保存していない歌詞の変更があるときは、読み直すかを画面の上の帯で尋ねます。オフにすると、帯で知らせるだけになります。" />
+            </StackPanel>
+            <StackPanel Spacing="2">
+                <CheckBox x:Name="N3AutoImportBox" Content="ニコカラメーカー3 で n3proj が保存されたら、次の項目を自動で取り込む" Click="OnN3AutoImportClick" />
+                <TextBlock TextWrapping="Wrap" Margin="28,0,0,0" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Text="見張るのは、n3proj 書き出しで書き出したプロジェクト（書き出したことが無ければ、歌詞ファイルと同じフォルダの n3proj）です。各項目は、読み込み確認画面で最初からチェックが入るときだけ取り込みます（表示時刻は、ニコカラメーカー3 で変わった行だけ）。オフにすると、帯で知らせるだけになります。" />
+                <!-- 取り込む項目（読み込み確認画面の項目と同じ並び。2 列） -->
+                <Grid x:Name="N3AutoImportItemsGrid" Margin="28,4,0,0" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <CheckBox x:Name="AutoCheckFontBox" Grid.Row="0" Grid.Column="0" Content="字幕フォントと画面サイズ" />
+                    <CheckBox x:Name="AutoLineTimesBox" Grid.Row="0" Grid.Column="1" Content="実際の表示区間" ToolTipService.ToolTip="ページ衝突チェックに使う、ニコカラメーカーが計算した表示区間" />
+                    <CheckBox x:Name="AutoLineShowBox" Grid.Row="1" Grid.Column="0" Content="行の表示時刻" />
+                    <CheckBox x:Name="AutoPageLayoutBox" Grid.Row="1" Grid.Column="1" Content="ページのレイアウト" />
+                    <CheckBox x:Name="AutoLineActionsBox" Grid.Row="2" Grid.Column="0" Content="字幕アクション" />
+                    <CheckBox x:Name="AutoBaseBox" Grid.Row="2" Grid.Column="1" Content="書き出しのベース" ToolTipService.ToolTip="今のベースが無いか、同じプロジェクトのときだけ" />
+                    <CheckBox x:Name="AutoIconsBox" Grid.Row="3" Grid.Column="0" Content="アイコン（@Emoji）" ToolTipService.ToolTip="追加・置き換えになるもので、画像があるもの。取り込み先は読み込み確認画面で前回選んだもの" />
+                    <CheckBox x:Name="AutoMediaBox" Grid.Row="3" Grid.Column="1" Content="背景素材の動画" ToolTipService.ToolTip="今の動画が無いときだけ" />
+                    <CheckBox x:Name="AutoTimingBox" Grid.Row="4" Grid.Column="0" Content="表示時刻の設定値（推定）" ToolTipService.ToolTip="ワイプ前・ワイプ後・表示間隔。アプリ全体の設定が変わります" />
+                    <CheckBox x:Name="AutoFontSetsBox" Grid.Row="4" Grid.Column="1" Content="フォント設定" ToolTipService.ToolTip="アプリ共通のフォント設定へ（同じ名前の設定は置き換え）" />
+                </Grid>
+            </StackPanel>
+
             <TextBlock Text="MCP（AI エージェントからの操作）" Style="{ThemeResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
             <TextBlock TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        Text="Claude や Codex などの AI エージェントに登録すると、起動中のこのアプリをその AI エージェントから操作できます（同じ Windows ユーザーのプログラムだけがつながります。詳しくはマニュアルの MCP の章）。" />

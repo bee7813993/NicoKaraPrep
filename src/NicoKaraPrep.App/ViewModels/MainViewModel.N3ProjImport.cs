@@ -91,14 +91,16 @@ public partial class MainViewModel
                 missing.Add(name); // 読めないファイルは開かない（ほかのタブは開く）
                 continue;
             }
-            Tabs.Add(new TabState
+            var tab = new TabState
             {
                 Name = name,
                 Document = doc,
                 Format = FormatFromExtension(path),
                 CopyFilePath = path,
                 OwnFile = true,
-            });
+            };
+            Tabs.Add(tab);
+            MarkTabSynced(tab); // ファイルから読んだばかりなので、ファイルと同じ中身
             if (source.LayoutName is { Length: > 0 } layout && !N3ProjSettings.TabLayouts.ContainsKey(name))
             {
                 N3ProjSettings.TabLayouts[name] = layout;
@@ -244,7 +246,11 @@ public partial class MainViewModel
     }
 
     /// <summary>読み込み確認画面で選んだ項目を取り込む。</summary>
-    public void ApplyN3ProjImport(N3ProjImportPreview preview, N3ProjImportChoices choices)
+    /// <param name="auto">
+    /// ニコカラメーカー3 で保存されたプロジェクトの自動の取り込み（MainViewModel.ExternalFiles.cs）。表示時刻は、いまの表示時刻と違う行
+    /// （ニコカラメーカー3 で直した行）だけを読み込んだ値にし（<see cref="N3ProjImport.LoadChangedShowTimes"/>）、知らせには変わったものだけを出す。
+    /// </param>
+    public void ApplyN3ProjImport(N3ProjImportPreview preview, N3ProjImportChoices choices, bool auto = false)
     {
         StoreActiveTab();
         var done = new List<string>();
@@ -255,6 +261,7 @@ public partial class MainViewModel
         // 1) 表示時刻の設定値（手動指定の取り込みより先に適用し、その設定で差分を取る）
         if (choices.Timing && preview.Timing is { } timing)
         {
+            var timingBefore = (Settings.DisplayLeadSeconds, Settings.DisplayTailSeconds, Settings.N3IntervalSeconds, Settings.N3TopLong);
             Settings.DisplayLeadSeconds = timing.LeadMs / 1000.0;
             Settings.DisplayTailSeconds = timing.TailMs / 1000.0;
             Settings.N3IntervalSeconds = timing.IntervalMs / 1000.0;
@@ -267,52 +274,68 @@ public partial class MainViewModel
                 else N3ProjSettings.TabTopLong[tab.Name] = source.TopLong;
             }
             settingsChanged = true;
-            done.Add($"表示時刻の設定（ワイプ前 {timing.LeadMs / 1000.0:0.###} 秒・ワイプ後 {timing.TailMs / 1000.0:0.###} 秒・間隔 {timing.IntervalMs / 1000.0:0.###} 秒・上段を{(preview.MainTopLong ? "長め" : "短め")}に）");
+            if (!auto || timingBefore != (Settings.DisplayLeadSeconds, Settings.DisplayTailSeconds, Settings.N3IntervalSeconds, Settings.N3TopLong))
+            {
+                done.Add($"表示時刻の設定（ワイプ前 {timing.LeadMs / 1000.0:0.###} 秒・ワイプ後 {timing.TailMs / 1000.0:0.###} 秒・間隔 {timing.IntervalMs / 1000.0:0.###} 秒・上段を{(preview.MainTopLong ? "長め" : "短め")}に）");
+            }
         }
 
         // 2) 横幅チェック・プレビュー用の字幕フォントと画面サイズ
         if (choices.CheckFont)
         {
+            var fontBefore = (Settings.FontFamily, Settings.FontSizePx, Settings.FontBold, Settings.EdgeSizePx, Settings.ScreenWidthPx);
             ApplyN3ProjCheckFont(preview.Settings);
             settingsChanged = true;
-            done.Add(preview.Settings.MainFont is { } f
-                ? $"字幕フォント {f.FontName} {Settings.FontSizePx:0.#}px・画面 {preview.Settings.ScreenWidth}px"
-                : $"画面 {preview.Settings.ScreenWidth}px");
+            if (!auto || fontBefore != (Settings.FontFamily, Settings.FontSizePx, Settings.FontBold, Settings.EdgeSizePx, Settings.ScreenWidthPx))
+            {
+                done.Add(preview.Settings.MainFont is { } f
+                    ? $"字幕フォント {f.FontName} {Settings.FontSizePx:0.#}px・画面 {preview.Settings.ScreenWidth}px"
+                    : $"画面 {preview.Settings.ScreenWidth}px");
+            }
         }
 
         // 3) ページ衝突チェック用の実表示区間
         if (choices.LineTimes)
         {
             _n3projLineTimes = preview.Tabs.Any(t => t.TimedLineCount > 0) ? preview.Tabs : null;
-            done.Add($"実際の表示区間 {preview.Settings.LineTimes.Count} 行分");
+            if (!auto) done.Add($"実際の表示区間 {preview.Settings.LineTimes.Count} 行分"); // 自動の取り込みでは、いつも読み直すので知らせない
         }
 
-        // 4) 表示時刻 → 歌詞が同じ行すべてに、読み込んだ値としてそのまま持たせる（自動調整は「表示時刻の自動調整」で実行する）
+        // 4) 表示時刻 → 歌詞が同じ行すべてに、読み込んだ値としてそのまま持たせる（自動調整は「表示時刻の自動調整」で実行する）。
+        //    自動の取り込みでは、いまの表示時刻と違う行（ニコカラメーカー3 で直した行）だけ
         if (choices.LineShowTimes)
         {
-            int lines = 0;
+            int lines = 0, changedLines = 0;
             foreach (var tab in Tabs)
             {
                 var (source, matched) = N3ProjImport.FindSource(tab.Document, tab.Name, preview.Tabs, matcher);
                 if (source is null || matched.Count == 0) continue;
-                tab.UndoStack.Add(tab.Document.Clone()); // 元に戻せるように
+                var before = tab.Document.Clone();
+                if (auto) N3ProjImport.LoadChangedShowTimes(tab.Document, matched, CreateShowTimeSettings(tab.Name));
+                else lines += N3ProjImport.LoadShowTimes(tab.Document, matched);
+                int changed = CountShowTimeChanges(before, tab.Document);
+                if (changed == 0) continue; // 変わらなければ、元に戻す履歴に積まず、変更ありにもしない
+                tab.UndoStack.Add(before); // 元に戻せるように
+                if (tab.UndoStack.Count > MaxUndo) tab.UndoStack.RemoveAt(0);
                 tab.RedoStack.Clear();
-                lines += N3ProjImport.LoadShowTimes(tab.Document, matched);
                 tab.IsModified = true;
+                changedLines += changed;
             }
-            if (lines > 0)
+            if (changedLines > 0)
             {
                 IsModified = _activeTab.IsModified;
                 UpdateTitle();
             }
-            done.Add($"表示時刻 {lines} 行（そのまま）");
+            if (!auto) done.Add($"表示時刻 {lines} 行（そのまま）");
+            else if (changedLines > 0) done.Add($"表示時刻 {changedLines} 行（ニコカラメーカーで変わった行）");
         }
 
         // 5) 書き出しのベース
         if (choices.ExportBase)
         {
+            bool baseChanged = N3ProjSettings.BasePath is not { Length: > 0 } current || !SameFullPath(current, preview.Path);
             N3ProjSettings.BasePath = preview.Path;
-            done.Add("書き出しのベース");
+            if (!auto || baseChanged) done.Add("書き出しのベース");
         }
 
         // 5') ページのレイアウト（ニコカラメーカーで設定したもの）→ 自動で選ぶものと違うページだけ、ページの手動指定に
@@ -320,28 +343,33 @@ public partial class MainViewModel
         if (choices.PageLayouts)
         {
             var layouts = GetEffectiveLayouts();
-            int pages = 0;
+            int pages = 0, changedPages = 0;
             foreach (var tab in Tabs)
             {
                 var (source, _) = N3ProjImport.FindSource(tab.Document, tab.Name, preview.Tabs, matcher);
                 if (source is null) continue;
                 var diffs = PageLayoutDifferences(tab, source, layouts);
-                if (diffs.Count == 0) continue;
+                pages += diffs.Count;
+                // すでにそのレイアウトを指定しているページは変えない（変わらなければ、元に戻す履歴に積まず、変更ありにもしない）
+                var changes = diffs.Where(d => d.Lines.Any(i => tab.Document.Lines[i].LayoutName != d.Layout)).ToList();
+                if (changes.Count == 0) continue;
                 tab.UndoStack.Add(tab.Document.Clone());
+                if (tab.UndoStack.Count > MaxUndo) tab.UndoStack.RemoveAt(0);
                 tab.RedoStack.Clear();
-                foreach (var (lines, name) in diffs)
+                foreach (var (lines, name) in changes)
                 {
                     foreach (int i in lines) tab.Document.Lines[i].LayoutName = name;
                 }
                 tab.IsModified = true;
-                pages += diffs.Count;
+                changedPages += changes.Count;
             }
-            if (pages > 0)
+            if (changedPages > 0)
             {
                 IsModified = _activeTab.IsModified;
                 UpdateTitle();
             }
-            done.Add($"ページのレイアウト {pages} ページ");
+            if (!auto) done.Add($"ページのレイアウト {pages} ページ");
+            else if (changedPages > 0) done.Add($"ページのレイアウト {changedPages} ページ");
         }
 
         // 5'') 字幕アクション（ニコカラメーカーで設定したもの）→ 曲の既定 = 歌詞行でいちばん多いアクション（曲の設定へ直接入れて、最後に保存）。
@@ -372,7 +400,10 @@ public partial class MainViewModel
                 IsModified = _activeTab.IsModified;
                 UpdateTitle();
             }
-            done.Add($"字幕アクション（曲の既定: {DescribeSubtitleAction(projectAction)}・行ごとの指定 {lines} 行）");
+            if (!auto || changed || songActionChanged)
+            {
+                done.Add($"字幕アクション（曲の既定: {DescribeSubtitleAction(projectAction)}・行ごとの指定 {lines} 行）");
+            }
         }
 
         // 6) アイコン（@Emoji）
@@ -426,9 +457,33 @@ public partial class MainViewModel
         SaveProject();
         if (songActionChanged) SongDefaultSubtitleActionChanged?.Invoke(this, EventArgs.Empty);
 
+        if (auto)
+        {
+            string name = Path.GetFileName(preview.Path);
+            StatusText = done.Count == 0
+                ? $"ニコカラメーカー3 で保存された「{name}」を確かめました（取り込む変更はありません）"
+                : $"ニコカラメーカー3 で保存された「{name}」を取り込みました: {string.Join(" / ", done)}";
+            return;
+        }
         StatusText = done.Count == 0
             ? "読み込む項目が選ばれていません"
             : $"ニコカラメーカー3 プロジェクトを読み込みました（{Path.GetFileName(preview.Path)}）: {string.Join(" / ", done)}";
+    }
+
+    /// <summary>2 つの文書（同じ行の並び）で、表示時刻（値と出どころ）が違う行の数。</summary>
+    private static int CountShowTimeChanges(LyricsDocument before, LyricsDocument after)
+    {
+        int n = 0;
+        for (int i = 0; i < before.Lines.Count && i < after.Lines.Count; i++)
+        {
+            var x = before.Lines[i];
+            var y = after.Lines[i];
+            bool same = x.ShowBeginCs == y.ShowBeginCs && x.ShowEndCs == y.ShowEndCs
+                && (x.ShowBeginCs is null || x.ShowBeginOrigin == y.ShowBeginOrigin)
+                && (x.ShowEndCs is null || x.ShowEndOrigin == y.ShowEndOrigin);
+            if (!same) n++;
+        }
+        return n;
     }
 
     /// <summary>
