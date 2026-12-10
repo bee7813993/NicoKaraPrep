@@ -928,14 +928,11 @@ public sealed partial class MainWindow : Window
 
     private DateTime _lastUndoRedo = DateTime.MinValue;
 
-    /// <summary>アクセラレータと PreviewKeyDown の二重発火を防ぐ。</summary>
-    private bool DebounceUndoRedo()
-    {
-        var now = DateTime.UtcNow;
-        if ((now - _lastUndoRedo).TotalMilliseconds < 150) return false;
-        _lastUndoRedo = now;
-        return true;
-    }
+    /// <summary>
+    /// アクセラレータと PreviewKeyDown の二重発火と、戻す・やり直すの処理のあいだに溜まったキーを捨てる（前の処理が終わってから 150ms 以内に届いたもの。
+    /// 大きな曲では 1 回の処理に時間がかかるので、連打・押しっぱなしの分をあとで全部実行して、長いあいだ固まったように見えないように）。
+    /// </summary>
+    private bool DebounceUndoRedo() => (DateTime.UtcNow - _lastUndoRedo).TotalMilliseconds >= 150;
 
     private void PerformUndo()
     {
@@ -944,9 +941,16 @@ public sealed partial class MainWindow : Window
         // 全画面ビューでは歌詞の変更を戻さない（見えない行が変わるため。ビューの中の操作はビュー側で扱う）
         if (LyricsUndoRedoBlocked()) return;
         if (!DebounceUndoRedo()) return;
-        if (TryUndoPreviewLayoutDrag()) return; // 直前にメディア再生の字幕のプレビューで動かしたレイアウト設定
-        if (!ViewModel.Undo()) return;
-        AfterUndoRedo();
+        try
+        {
+            if (TryUndoPreviewLayoutDrag()) return; // 歌詞の履歴のこの位置で、メディア再生の字幕のプレビューで動かしたレイアウト設定
+            if (!ViewModel.Undo()) return;
+            AfterUndoRedo();
+        }
+        finally
+        {
+            _lastUndoRedo = DateTime.UtcNow; // 終わった時刻（このあいだに溜まったキーを捨てる）
+        }
     }
 
     private void PerformRedo()
@@ -954,9 +958,16 @@ public sealed partial class MainWindow : Window
         if (FullScreenViewUndoRedo(redo: true)) return; // PerformUndo と同じ
         if (LyricsUndoRedoBlocked()) return;
         if (!DebounceUndoRedo()) return;
-        if (TryRedoPreviewLayoutDrag()) return;
-        if (!ViewModel.Redo()) return;
-        AfterUndoRedo();
+        try
+        {
+            if (TryRedoPreviewLayoutDrag()) return;
+            if (!ViewModel.Redo()) return;
+            AfterUndoRedo();
+        }
+        finally
+        {
+            _lastUndoRedo = DateTime.UtcNow;
+        }
     }
 
     private void AfterUndoRedo()

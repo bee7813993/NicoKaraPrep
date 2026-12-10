@@ -162,4 +162,22 @@ public static class N3LayoutLibrary
         }
         return result;
     }
+
+    /// <summary>
+    /// あるレイアウト設定をもとに作る新しいレイアウト設定の名前（字幕のプレビューの Ctrl＋ドラッグ）: もとの名前の末尾に「 2」「 3」…を付けて、
+    /// <paramref name="used"/> に無いものにする。もとの名前がすでに「 番号」で終わっていれば、その番号を外した名前に付け直す
+    /// （「下寄せ 2」からは「下寄せ 2 2」ではなく「下寄せ 3」）。
+    /// </summary>
+    public static string DerivedName(string name, IReadOnlySet<string> used)
+    {
+        string stem = name.Trim();
+        var m = System.Text.RegularExpressions.Regex.Match(stem, @"^(.*\S)\s+\d+$");
+        if (m.Success) stem = m.Groups[1].Value;
+        if (stem.Length == 0) stem = "新しいレイアウト";
+        for (int i = 2; ; i++)
+        {
+            string candidate = $"{stem} {i}";
+            if (!used.Contains(candidate)) return candidate;
+        }
+    }
 }

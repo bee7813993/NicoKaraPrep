@@ -138,10 +138,27 @@ public partial class MainViewModel
     /// </summary>
     public string UniqueLayoutNameForRename(string name, string oldName)
     {
+        var names = LayoutNamesInUseOrReferenced();
+        names.Remove(oldName);
+        return UniqueName(name, names);
+    }
+
+    /// <summary>書き出しの並びと NicoKaraPrep のレイアウト設定の名前。</summary>
+    private HashSet<string> LayoutNamesInUse() =>
+        new(GetEffectiveLayouts().Select(l => l.Name).Concat(Settings.N3Layouts.Select(l => l.Name)), StringComparer.Ordinal);
+
+    /// <summary>
+    /// <see cref="LayoutNamesInUse"/> に、行（全タブ・元に戻すとやり直しの履歴の中も）とタブの固定レイアウトが指定している名前を足したもの
+    /// （指定だけが残った名前を新しいレイアウトに使うと、その指定まで新しいレイアウトに付いてしまうため、避ける）。
+    /// <paramref name="redoClearedTabs"/> のタブのやり直しの履歴は見ない（このあと書き込んで、やり直しの履歴を捨てるタブ）。
+    /// </summary>
+    private HashSet<string> LayoutNamesInUseOrReferenced(IReadOnlyCollection<TabState>? redoClearedTabs = null)
+    {
         var names = LayoutNamesInUse();
         foreach (var tab in GetAllTabs())
         {
-            foreach (var doc in tab.UndoStack.Concat(tab.RedoStack).Append(tab.Document))
+            var redo = redoClearedTabs?.Contains(tab) == true ? Enumerable.Empty<LyricsDocument>() : tab.RedoStack;
+            foreach (var doc in tab.UndoStack.Concat(redo).Append(tab.Document))
             {
                 foreach (var line in doc.Lines)
                 {
@@ -153,13 +170,24 @@ public partial class MainViewModel
         {
             if (!string.IsNullOrEmpty(fixedName)) names.Add(fixedName);
         }
-        names.Remove(oldName);
-        return UniqueName(name, names);
+        return names;
     }
 
-    /// <summary>書き出しの並びと NicoKaraPrep のレイアウト設定の名前。</summary>
-    private HashSet<string> LayoutNamesInUse() =>
-        new(GetEffectiveLayouts().Select(l => l.Name).Concat(Settings.N3Layouts.Select(l => l.Name)), StringComparer.Ordinal);
+    /// <summary>
+    /// <paramref name="values"/>（あるレイアウト設定をもとに、上下余白・左右余白・行間などを変えた値）で新しいレイアウト設定を足す
+    /// （字幕のプレビュー・見本の Ctrl＋ドラッグ）。名前はもとの名前に「 2」「 3」…を付けたもの（<see cref="N3LayoutLibrary.DerivedName"/>。
+    /// 行・タブの指定に残っている名前も避ける。ただし、このあとページへ指定するタブ <paramref name="writeTabs"/> のやり直しの履歴は、
+    /// 書き込むと捨てるので見ない（Ctrl＋ドラッグを Ctrl+Z で戻して作り直したときに、同じ名前になるように））。
+    /// 保存して、行リストの表示・プレビューの作り直しを知らせる。足したものを返す。
+    /// </summary>
+    public N3Layout AddDerivedLayout(N3LayoutSettings values, IReadOnlyCollection<TabState> writeTabs)
+    {
+        var layout = N3Layout.FromSettings(values);
+        layout.Name = N3LayoutLibrary.DerivedName(values.Name, LayoutNamesInUseOrReferenced(writeTabs));
+        Settings.N3Layouts.Add(layout);
+        SaveLayouts();
+        return layout;
+    }
 
     /// <summary><paramref name="names"/> に無い名前にする（重なれば末尾に「 2」「 3」… を付ける）。</summary>
     private static string UniqueName(string name, HashSet<string> names)

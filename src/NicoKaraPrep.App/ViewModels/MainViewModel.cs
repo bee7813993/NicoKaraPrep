@@ -971,8 +971,8 @@ public partial class MainViewModel : ObservableObject
     private const int MaxUndo = 100;
 
     /// <summary>
-    /// 歌詞の 元に戻す の履歴が変わるたびに増える数（積む・戻す・やり直す）。メディア再生の字幕のプレビューのドラッグで変えた
-    /// レイアウト設定を Ctrl+Z で戻すとき、そのあとに歌詞の操作をしていないかを見るのに使う。
+    /// 歌詞の 元に戻す の履歴が変わるたびに増える数（積む・戻す・やり直す・ほかのアプリでの更新の読み直し）。メディア再生の字幕のプレビューの
+    /// Ctrl＋ドラッグを戻す・やり直すとき、表示中のタブの歌詞が入れ替わったか（行の編集欄などを読み直すか）を見るのに使う。
     /// </summary>
     public long UndoSerial { get; private set; }
 

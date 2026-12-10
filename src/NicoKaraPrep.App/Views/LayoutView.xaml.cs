@@ -82,7 +82,9 @@ public sealed partial class LayoutView : UserControl
         PreviewResizeGrip.ResetRequested += (_, _) => SetPreviewWidth(DefaultPreviewWidth, save: true);
 
         // 見本の字幕の行をドラッグして、選んでいるレイアウトの上下余白・左右余白・行間を変える
+        // （Ctrl を押しながら離すと、選んでいるレイアウトは変えずに、その値の新しいレイアウトを作って選び、選んだページに指定する）
         LayoutPreview.LayoutDragEnabled = true;
+        LayoutPreview.NewLayoutTarget = "ページの一覧で選んだページ";
         LayoutPreview.LayoutDragStarting += (_, e) =>
         {
             if (ViewModel?.SelectedName != e.Line.Layout.Name) e.Cancel = true;
@@ -90,7 +92,8 @@ public sealed partial class LayoutView : UserControl
         LayoutPreview.LayoutDragCompleted += (_, e) =>
         {
             if (ViewModel is not { } vm) return;
-            if (vm.ApplyDrag(e.Before, e.After)) QueueLoadFields(); // 数値の欄を新しい値に
+            bool applied = e.NewLayout ? vm.ApplyDragAsNewLayout(e.Before, e.After) : vm.ApplyDrag(e.Before, e.After);
+            if (applied) QueueLoadFields(); // 数値の欄を新しい値に（Ctrl＋ドラッグは、新しく選んだレイアウトの値に）
             else LayoutPreview.CancelLayoutDrag();
             RefreshPreview();
         };
@@ -229,13 +232,19 @@ public sealed partial class LayoutView : UserControl
         if (ViewModel is not { } vm || IsTextInputFocused()) return false;
 
         // 同じキーがアクセラレータとメニューの両方から続けて届いたときだけ 2 回目を捨てる
-        // （元に戻す → やり直し のように種類が違うものは、続けて来ても両方実行する）
-        var now = DateTime.UtcNow;
-        if (redo == _lastUndoRedoWasRedo && (now - _lastUndoRedoUtc).TotalMilliseconds < 150) return true;
-        _lastUndoRedoUtc = now;
+        // （元に戻す → やり直し のように種類が違うものは、続けて来ても両方実行する）。前の処理が終わってから数えるので、
+        // 処理のあいだに溜まった連打の分も捨てる（ページへの指定も戻すときは時間がかかるため、溜まった分をあとで全部実行しないように）
+        if (redo == _lastUndoRedoWasRedo && (DateTime.UtcNow - _lastUndoRedoUtc).TotalMilliseconds < 150) return true;
         _lastUndoRedoWasRedo = redo;
-        if (redo) vm.Redo();
-        else vm.Undo();
+        try
+        {
+            if (redo) vm.Redo();
+            else vm.Undo();
+        }
+        finally
+        {
+            _lastUndoRedoUtc = DateTime.UtcNow;
+        }
         return true;
     }
 

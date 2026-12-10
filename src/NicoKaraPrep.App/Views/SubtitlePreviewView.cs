@@ -80,6 +80,9 @@ public sealed class SubtitlePreviewView : Grid
         public required Point StartPos { get; init; }
         public required float Scale { get; init; }
         public N3LayoutSettings Current { get; set; } = null!;
+
+        /// <summary>Ctrl を押しているか（離したときに押していれば、このページだけの新しいレイアウトにする）。</summary>
+        public bool NewLayout { get; set; }
     }
 
     private DragState? _drag;
@@ -99,6 +102,8 @@ public sealed class SubtitlePreviewView : Grid
     /// <summary>
     /// 字幕の行をマウスでドラッグして、その行のページのレイアウト設定（上下余白・左右余白・行間）を変えられるようにするか
     /// （レイアウト設定ビューの見本と、メディア再生の字幕のプレビューで使う。true のあいだは、字幕の行の無いところの操作も下へは通さない）。
+    /// Ctrl を押しながら離したときは、受け手がレイアウト設定を変えずに、その値の新しいレイアウトを作ってページに指定する
+    /// （<see cref="LayoutDragCompletedEventArgs.NewLayout"/>。ドラッグ中の見た目も、そのページの行だけを動かす）。
     /// </summary>
     public bool LayoutDragEnabled
     {
@@ -126,6 +131,9 @@ public sealed class SubtitlePreviewView : Grid
 
     /// <summary>今ドラッグ中か。</summary>
     public bool IsDraggingLayout => _drag is not null;
+
+    /// <summary>Ctrl＋ドラッグで作る新しいレイアウトを指定するページ（ドラッグ中の目安の説明に出す。「このページ」など）。</summary>
+    public string NewLayoutTarget { get; set; } = "このページ";
 
     /// <summary>字幕の画面を当てはめる倍率と左上（コントロールの座標）。</summary>
     private (float Scale, float Ox, float Oy) Fit(SubtitlePreviewModel model)
@@ -179,9 +187,20 @@ public sealed class SubtitlePreviewView : Grid
             Current = line.Layout,
             StartPos = point.Position,
             Scale = Fit(model).Scale,
+            NewLayout = IsCtrl(e),
         };
         CapturePointer(e.Pointer);
         _canvas.Invalidate();
+    }
+
+    private static bool IsCtrl(PointerRoutedEventArgs e) => e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control);
+
+    /// <summary>ドラッグ中の見た目を、今の値と Ctrl の状態に合わせて作り直す。</summary>
+    private void UpdateDragModel(DragState drag)
+    {
+        _dragModel = drag.NewLayout
+            ? WithPageLayout(_model!, drag.Line.Tab, drag.Line.Page, drag.Current)
+            : WithLayout(_model!, drag.Start.Name, drag.Current);
     }
 
     private void OnDragPointerMoved(object sender, PointerRoutedEventArgs e)
@@ -209,9 +228,11 @@ public sealed class SubtitlePreviewView : Grid
             else dx = 0;
         }
         var next = N3LayoutDrag.Apply(drag.Start, drag.Line.Row, drag.Line.RowsInPage, dx, dy);
-        if (next == drag.Current && _dragModel is not null) return;
+        bool ctrl = IsCtrl(e);
+        if (next == drag.Current && ctrl == drag.NewLayout && _dragModel is not null) return;
         drag.Current = next;
-        _dragModel = WithLayout(_model!, drag.Start.Name, next);
+        drag.NewLayout = ctrl;
+        UpdateDragModel(drag);
         _canvas.Invalidate();
     }
 
@@ -227,7 +248,14 @@ public sealed class SubtitlePreviewView : Grid
         }
         else
         {
-            LayoutDragCompleted?.Invoke(this, new LayoutDragCompletedEventArgs(drag.Line, drag.Start, drag.Current));
+            // 新しいレイアウトにするかは、離したときに Ctrl を押しているかで決める（最後に動かしたあとに押した・離したときは見た目も合わせる）
+            bool ctrl = IsCtrl(e);
+            if (ctrl != drag.NewLayout)
+            {
+                drag.NewLayout = ctrl;
+                UpdateDragModel(drag);
+            }
+            LayoutDragCompleted?.Invoke(this, new LayoutDragCompletedEventArgs(drag.Line, drag.Start, drag.Current, drag.NewLayout));
         }
         _canvas.Invalidate();
     }
@@ -255,6 +283,10 @@ public sealed class SubtitlePreviewView : Grid
             }
             : l).ToList());
 
+    /// <summary>タブ <paramref name="tab"/> のページ <paramref name="page"/> の行だけを、レイアウト設定 <paramref name="layout"/> で出す材料（Ctrl＋ドラッグ中）。</summary>
+    private static SubtitlePreviewModel WithPageLayout(SubtitlePreviewModel model, int tab, int page, N3LayoutSettings layout) =>
+        new(model.ScreenWidth, model.ScreenHeight, model.Lines.Select(l => l.Tab == tab && l.Page == page ? l with { Layout = layout } : l).ToList());
+
     /// <summary>ドラッグ中の目安（余白の位置の点線と、今の値の説明）を描く。</summary>
     private void DrawDragGuide(CanvasDrawingSession ds, SubtitlePreviewModel model, DragState drag)
     {
@@ -276,8 +308,15 @@ public sealed class SubtitlePreviewView : Grid
         }
 
         string targets = N3LayoutDrag.Targets(drag.Start, drag.Line.Row, drag.Line.RowsInPage);
-        string text = $"{c.Name}: {N3LayoutDrag.Describe(c)}" +
-            (targets.Length > 0 ? $"\nこの段のドラッグで変わるもの: {targets}（Shift で縦か横だけ）" : "\nこの段は動かせません（中央寄せの真ん中の段・中央の段）");
+        string text = drag.NewLayout
+            ? $"新しいレイアウト（「{c.Name}」を写したもの）: {N3LayoutDrag.Describe(c)}" +
+              (targets.Length > 0
+                  ? $"\nCtrl を押したまま離すと、「{c.Name}」は変えずに、この値の新しいレイアウトを作って{NewLayoutTarget}に指定します"
+                  : "\nこの段は動かせません（中央寄せの真ん中の段・中央の段）")
+            : $"{c.Name}: {N3LayoutDrag.Describe(c)}" +
+              (targets.Length > 0
+                  ? $"\nこの段のドラッグで変わるもの: {targets}（Shift で縦か横だけ。Ctrl を押しながら離すと新しいレイアウトに）"
+                  : "\nこの段は動かせません（中央寄せの真ん中の段・中央の段）");
         using var format = new CanvasTextFormat { FontFamily = "Yu Gothic UI", FontSize = 12, WordWrapping = CanvasWordWrapping.Wrap };
         using var textLayout = new CanvasTextLayout(ds, text, format, Math.Max(80, W - 12), H);
         var box = textLayout.LayoutBounds;
@@ -591,11 +630,12 @@ public sealed class LayoutDragStartingEventArgs : EventArgs
 /// <summary>字幕のプレビューで行をドラッグして離したとき（レイアウト設定の前の値と新しい値）。</summary>
 public sealed class LayoutDragCompletedEventArgs : EventArgs
 {
-    public LayoutDragCompletedEventArgs(PreviewLine line, N3LayoutSettings before, N3LayoutSettings after)
+    public LayoutDragCompletedEventArgs(PreviewLine line, N3LayoutSettings before, N3LayoutSettings after, bool newLayout)
     {
         Line = line;
         Before = before;
         After = after;
+        NewLayout = newLayout;
     }
 
     public PreviewLine Line { get; }
@@ -604,4 +644,10 @@ public sealed class LayoutDragCompletedEventArgs : EventArgs
 
     /// <summary>新しい値（変わるのは上下余白・左右余白・行間だけ）。</summary>
     public N3LayoutSettings After { get; }
+
+    /// <summary>
+    /// Ctrl を押しながら離したか（true なら、<see cref="Before"/> のレイアウト設定は変えずに、<see cref="After"/> の値の新しいレイアウトを作って
+    /// ページに指定する）。
+    /// </summary>
+    public bool NewLayout { get; }
 }
