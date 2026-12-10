@@ -153,7 +153,7 @@ public partial class MainViewModel : ObservableObject
         // タブ間の行移動は Undo 対象外（逆向きの移動で戻せる）
         _activeTab.UndoStack.Clear();
         _activeTab.RedoStack.Clear();
-        RebuildLines();
+        RebuildLines(keepRows: true); // このタブにとどまるので、行リストの表示位置を保つ
         MarkModified();
         StoreActiveTab();
 
@@ -606,14 +606,51 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private void RebuildLines()
+    private void RebuildLines() => RebuildLines(keepRows: false);
+
+    /// <summary>
+    /// 行 VM を今の文書から作り直す。<paramref name="keepRows"/>（同じタブの歌詞を変えた・元に戻した・やり直した）なら、今の行の入れ物を
+    /// 使い回して中身の行だけを差し替える（全部作り直すと、行リストが先頭まで戻り、選択も外れるため）。新旧の行は行の文字で突き合わせ
+    /// （<see cref="RowReuse.Map"/>）、無くなった行の入れ物だけを外し、増えた行の入れ物だけを足す。
+    /// </summary>
+    private void RebuildLines(bool keepRows)
     {
-        CharSelectionLine = null; // 行を作り直すと、文字の選択は外れる
-        Lines.Clear();
-        for (int i = 0; i < Document.Lines.Count; i++)
+        if (!keepRows || Lines.Count == 0)
         {
-            Lines.Add(new LineViewModel(Document.Lines[i], i));
+            CharSelectionLine = null; // 行を作り直すと、文字の選択は外れる
+            Lines.Clear();
+            for (int i = 0; i < Document.Lines.Count; i++)
+            {
+                Lines.Add(new LineViewModel(Document.Lines[i], i));
+            }
+            UpdateLineActions();
+            return;
         }
+
+        ClearCharSelection(); // 文字の位置は変わりうるので、文字の選択は外す
+        int count = Document.Lines.Count;
+        var newKeys = Document.Lines.Select(l => TextEditModeFormat.WriteLyricLine(l)).ToList();
+        var map = RowReuse.Map(Lines.Select(l => l.RawText).ToList(), newKeys);
+        var target = new LineViewModel?[count];
+        var reused = new HashSet<LineViewModel>(ReferenceEqualityComparer.Instance);
+        for (int j = 0; j < count; j++)
+        {
+            if (map[j] < 0) continue;
+            target[j] = Lines[map[j]];
+            reused.Add(Lines[map[j]]);
+        }
+        // 無くなった行を後ろから外し、増えた行を前から足す（使い回す行は順が変わらないので、これで新しい並びになる）
+        for (int i = Lines.Count - 1; i >= 0; i--)
+        {
+            if (!reused.Contains(Lines[i])) Lines.RemoveAt(i);
+        }
+        for (int j = 0; j < count; j++)
+        {
+            if (target[j] is not null) continue;
+            target[j] = new LineViewModel(Document.Lines[j], j);
+            Lines.Insert(j, target[j]!);
+        }
+        for (int j = 0; j < count; j++) Lines[j].Rebind(Document.Lines[j], j);
         UpdateLineActions();
     }
 
@@ -1021,7 +1058,7 @@ public partial class MainViewModel : ObservableObject
 
     private void AfterDocumentRestored(string message)
     {
-        RebuildLines();
+        RebuildLines(keepRows: true); // 行リストの表示位置・選択を保つ
         RefreshEmojiSlots();
         MarkModified();
         // 行の設定（表示時刻・フォント・レイアウト・字幕アクションなど）は .tttproj にすぐ保存しているので、戻したあとの状態も保存する
@@ -1059,7 +1096,7 @@ public partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------ 行操作
 
     /// <summary>構造変更後に行 VM を作り直す（済マークはモデル側に保持されている）。</summary>
-    public void RebuildLinesPreservingMarks() => RebuildLines();
+    public void RebuildLinesPreservingMarks() => RebuildLines(keepRows: true); // 同じタブの中の行の変更なので、表示位置・選択を保つ
 
     /// <summary>
     /// 選択行を生テキストのカーソル位置で分割する。成功時は新しい行のインデックスを返す。

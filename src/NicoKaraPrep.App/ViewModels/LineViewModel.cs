@@ -426,6 +426,23 @@ public partial class LineViewModel : ObservableObject
         RaiseAllChanged();
     }
 
+    /// <summary>
+    /// 元に戻す・やり直しで、この行の入れ物を使い回して中身の行を <paramref name="model"/> に差し替える（行リストの表示位置・選択を保つため。
+    /// <see cref="MainViewModel"/> の RebuildLines）。歌詞が変わった行は、字幕の見た目の描画を次のチェックで作り直すまで文字のまま出す
+    /// （古い歌詞の絵を出さないように）。表示時刻・フォント・レイアウトの表示は、次のチェック（UpdateLineFonts）で出し直す。
+    /// </summary>
+    public void Rebind(LyricsLine model, int index)
+    {
+        if (ReferenceEquals(Model, model) && Index == index) return;
+        bool textChanged = RawText != TextEditModeFormat.WriteLyricLine(model);
+        Model = model;
+        Index = index;
+        _shownShowTimes = null;
+        if (textChanged) SetRenderSource(null);
+        RaiseAllChanged();
+        RaiseShowTimeLooks();
+    }
+
     public void RaiseAllChanged()
     {
         OnPropertyChanged(nameof(TimeText));

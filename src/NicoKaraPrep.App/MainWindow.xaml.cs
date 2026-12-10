@@ -976,8 +976,9 @@ public sealed partial class MainWindow : Window
         {
             RefreshInsertView(InsertEditor.SelectionStart);
         }
-        LineEditor.Text = ViewModel.SelectedLine?.RawText ?? "";
-        RenderPreview();
+        // 元に戻す・やり直しは行の入れ物を使い回す（行リストの表示位置・選択を保つ）ので、選んでいる行の中身が変わっている。
+        // 行エディタ・行設定・右のパネル・プレビューを、選択が変わったときと同じく読み直す
+        AfterLineSelectionChanged();
         ScheduleValidation();
     }
 
@@ -1197,11 +1198,14 @@ public sealed partial class MainWindow : Window
 
     private void SelectLineAt(int index)
     {
-        if (index >= 0 && index < ViewModel.Lines.Count)
-        {
-            LineList.SelectedItem = ViewModel.Lines[index];
-            LineList.ScrollIntoView(ViewModel.Lines[index]);
-        }
+        if (index < 0 || index >= ViewModel.Lines.Count) return;
+        var line = ViewModel.Lines[index];
+        bool same = LineList.SelectedItems.Count == 1 && ReferenceEquals(LineList.SelectedItem, line);
+        LineList.SelectedItem = line;
+        LineList.ScrollIntoView(line);
+        // 行の操作のあとも行の入れ物を使い回す（表示位置を保つ）ので、選んでいた行を選び直したときは選択の変化が起きない。
+        // 中身（結合した行など）が変わっているので、行エディタ・行設定・右のパネルを読み直す
+        if (same) AfterLineSelectionChanged();
     }
 
     private void OnSplitLineClick(object sender, RoutedEventArgs e)
