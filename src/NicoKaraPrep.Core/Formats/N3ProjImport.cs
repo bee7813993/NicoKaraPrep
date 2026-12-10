@@ -525,7 +525,25 @@ public static class N3ProjImport
     public static HashSet<int> ApplyShowTimes(
         LyricsDocument doc,
         IReadOnlyDictionary<int, (int BeginMs, int EndMs)> actual,
-        N3ShowTimeSettings settings)
+        N3ShowTimeSettings settings) =>
+        ApplyDifferingShowTimes(doc, actual, settings, ShowTimeOrigin.Manual);
+
+    /// <summary>
+    /// ニコカラメーカーの表示時刻のうち、いまの表示時刻（行の値、無ければ自動計算）と違う行だけを、読み込んだ値（<see cref="ShowTimeOrigin.Loaded"/>）として持たせる
+    /// （ニコカラメーカー3 で保存されたプロジェクトの自動の取り込み）。書き出したときのままの行は、手で指定した値も自動計算の行もそのままにし、
+    /// ニコカラメーカー3 で直した行だけが変わる。比べ方は <see cref="ApplyShowTimes"/> と同じ。戻り値は値を変えた行の集合。
+    /// </summary>
+    public static HashSet<int> LoadChangedShowTimes(
+        LyricsDocument doc,
+        IReadOnlyDictionary<int, (int BeginMs, int EndMs)> actual,
+        N3ShowTimeSettings settings) =>
+        ApplyDifferingShowTimes(doc, actual, settings, ShowTimeOrigin.Loaded);
+
+    private static HashSet<int> ApplyDifferingShowTimes(
+        LyricsDocument doc,
+        IReadOnlyDictionary<int, (int BeginMs, int EndMs)> actual,
+        N3ShowTimeSettings settings,
+        ShowTimeOrigin origin)
     {
         // ニコカラメーカー3 と同じ計算の設定（絵文字の先行を譲る規則か、同じ段の行を重ねる設定がオンのときだけ）
         N3ShowTimeSettings? plain = null;
@@ -555,14 +573,14 @@ public static class N3ProjImport
                 if (!IsNear(p.BeginMs, begin) && !(q is not null && IsNear(q.BeginMs, begin)) && !(r is not null && IsNear(r.BeginMs, begin)))
                 {
                     line.ShowBeginCs = ToCs(begin);
-                    line.ShowBeginOrigin = ShowTimeOrigin.Manual;
+                    line.ShowBeginOrigin = origin;
                     touched.Add(i);
                     changed = true;
                 }
                 if (!IsNear(p.EndMs, end) && !(q is not null && IsNear(q.EndMs, end)) && !(r is not null && IsNear(r.EndMs, end)))
                 {
                     line.ShowEndCs = ToCs(end);
-                    line.ShowEndOrigin = ShowTimeOrigin.Manual;
+                    line.ShowEndOrigin = origin;
                     touched.Add(i);
                     changed = true;
                 }

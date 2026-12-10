@@ -145,6 +145,29 @@ public sealed class AppSettings
     /// </summary>
     public bool N3ImportIconsGlobal { get; set; } = true;
 
+    // ---- ほかのアプリでの更新（テンプレートには含めない） ----
+    /// <summary>
+    /// 開いている歌詞ファイル（rlf・lrc など。自分のファイルを持つタブのファイル・分離タブを保存した写しも）が、ほかのアプリ（RhythmicaLyrics など）で
+    /// 更新されたら読み直す（行の設定とタブ分けは、歌詞が同じ行に引き継ぐ）。歌詞ファイルに保存していない歌詞の変更があるときは、
+    /// 読み直すかを画面の上の帯で尋ねる。false は帯で知らせるだけ（押すと読み直す）。
+    /// </summary>
+    public bool AutoReloadLyrics { get; set; } = true;
+
+    /// <summary>
+    /// n3proj 書き出しで書き出した n3proj（書き出したことが無ければ、歌詞ファイルと同じフォルダの n3proj）が、ニコカラメーカー3 で保存されたら、
+    /// <see cref="N3AutoImportItems"/> の項目を取り込む（確認画面は出さない）。false は帯で知らせるだけ（押すと読み込み確認画面）。
+    /// </summary>
+    public bool N3AutoImport { get; set; } = true;
+
+    private N3AutoImportItems _n3AutoImportItems = new();
+
+    /// <summary>ニコカラメーカー3 で保存された n3proj から自動で取り込む項目（<see cref="N3AutoImport"/>）。</summary>
+    public N3AutoImportItems N3AutoImportItems
+    {
+        get => _n3AutoImportItems;
+        set => _n3AutoImportItems = value ?? new();
+    }
+
     // ---- MCP（Claude・Codex などの AI エージェントからの操作） ----
     /// <summary>
     /// MCP サーバーを動かすか（起動中の本体を、名前付きパイプ経由で「NicoKaraPrep.exe --mcp」の橋渡しから操作できるようにする）。

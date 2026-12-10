@@ -17,12 +17,32 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- メニューとビューの切り替え -->
+        <!-- メニューとビューの切り替え（下の段は、ほかのアプリでの更新を知らせる帯） -->
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- ほかのアプリ（RhythmicaLyrics・ニコカラメーカー3）で歌詞ファイル・n3proj が更新されたとき、読み直すか尋ねる帯（MainWindow.ExternalFiles.cs） -->
+            <InfoBar
+                x:Name="ExternalChangeBar"
+                Grid.Row="1"
+                Grid.ColumnSpan="2"
+                Margin="8,0,8,4"
+                IsClosable="False"
+                IsOpen="False">
+                <InfoBar.Content>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                        <Button x:Name="ExternalApplyButton" Style="{ThemeResource AccentButtonStyle}" Click="OnExternalApplyClick" />
+                        <Button x:Name="ExternalDismissButton" Click="OnExternalDismissClick" />
+                    </StackPanel>
+                </InfoBar.Content>
+            </InfoBar>
 
             <!-- メニュー -->
             <MenuBar Grid.Column="0">

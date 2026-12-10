@@ -201,6 +201,7 @@ public partial class MainViewModel : ObservableObject
             MarkModified();
         }
         SaveProject();
+        NotifyWatchedFilesChanged(); // 閉じたタブのファイルは見張らない
         StatusText = tab.OwnFile
             ? $"タブ「{tab.Name}」を閉じました（{Path.GetFileName(tab.CopyFilePath)} の歌詞はメインへは戻していません）"
             : $"タブ「{tab.Name}」の行をメインへ時刻順に戻しました";
@@ -222,6 +223,7 @@ public partial class MainViewModel : ObservableObject
             IsModified = false;
             UpdateTitle();
         }
+        MarkTabSynced(tab);
         SaveProject();
         StatusText = $"タブ「{tab.Name}」を保存しました: {Path.GetFileName(path)}（{tab.Document.Lines.Count} 行）";
     }
@@ -356,16 +358,12 @@ public partial class MainViewModel : ObservableObject
             MediaPath = project.MediaPath;
 
             // タブ分離状態の復元:
-            // 分離はファイル自体を書き換えないため、分離後のメインは MainText から復元する。
-            // 歌詞ファイルが外部で変更されていたら（フィンガープリント不一致）、
-            // 古いタブ状態は破棄してファイルの内容をそのまま表示する。
+            // 分離はファイル自体を書き換えないため、分離後のメインは MainText から、分離タブは各タブの Text から復元する。
+            // 歌詞ファイルが前回からほかのアプリで更新されていたら（フィンガープリント不一致）、前回のタブ分けと行の設定を、
+            // 読み直した歌詞の同じ行へ引き継ぐ（LyricsReload。歌詞・タイミングはファイルのものになる）。
             // 自分のファイルを持つタブ（ニコカラメーカー3 のプロジェクトのコーラスなど）は、これとは別にそのファイルから開く。
             bool restoreTabs = project.Tabs.Any(t => !t.OwnFile) && project.MainText.Length > 0;
-            if (restoreTabs && project.FileFingerprint != SongProject.ComputeFingerprint(path))
-            {
-                restoreTabs = false;
-                tabRestoreNote = "（歌詞ファイルが外部で変更されていたため、前回のタブ分離状態は破棄しました）";
-            }
+            var splitDocs = new Queue<LyricsDocument>(); // 分離タブの文書（project.Tabs の分離タブの順）
 
             if (restoreTabs)
             {
@@ -373,63 +371,89 @@ public partial class MainViewModel : ObservableObject
                 FoldCommonEmojiCopies(mainDoc, path);
                 mainDoc.RlfExtras = Document.RlfExtras; // rlf 固有情報はファイル読込分を引き継ぐ
                 ApplySavedLineKeys(mainDoc, project.MainLineKeys);
-                Document = mainDoc;
-                _activeTab.Document = mainDoc;
-                RebuildLines();
-            }
+                MarkExported(mainDoc, project.ExportedLines);
+                LineExportSettings.Apply(mainDoc, project.LineSettings);
 
-            foreach (int i in project.ExportedLines)
+                var docs = new List<LyricsDocument> { mainDoc };
+                foreach (var pt in project.Tabs.Where(t => !t.OwnFile))
+                {
+                    var tabDoc = TextEditModeFormat.Parse(pt.Text);
+                    FoldCommonEmojiCopies(tabDoc, path);
+                    ApplySavedLineKeys(tabDoc, pt.LineKeys);
+                    MarkExported(tabDoc, pt.ExportedLines);
+                    LineExportSettings.Apply(tabDoc, pt.LineSettings);
+                    docs.Add(tabDoc);
+                }
+
+                if (project.FileFingerprint != SongProject.ComputeFingerprint(path))
+                {
+                    var reload = LyricsReload.Apply(docs, Document);
+                    docs = reload.Documents;
+                    tabRestoreNote = $"（前回からほかのアプリで歌詞ファイルが更新されていたので、タブ分けと行の設定を歌詞が同じ行に引き継いで読み直しました: {DescribeReload(reload)}）";
+                }
+
+                Document = docs[0];
+                _activeTab.Document = docs[0];
+                RebuildLines();
+                foreach (var d in docs.Skip(1)) splitDocs.Enqueue(d);
+            }
+            else
             {
-                if (i >= 0 && i < Lines.Count) Lines[i].Exported = true;
+                foreach (int i in project.ExportedLines)
+                {
+                    if (i >= 0 && i < Lines.Count) Lines[i].Exported = true;
+                }
+                LineExportSettings.Apply(Document, project.LineSettings);
             }
             ApplySavedSlotOrder(project.EmojiSlots);
             N3ProjSettings = project.N3Proj ?? new N3ProjSongSettings();
             SongFontSets = project.FontSets;
-            LineExportSettings.Apply(Document, project.LineSettings);
 
             var missing = new List<string>();
             foreach (var pt in project.Tabs)
             {
-                LyricsDocument tabDoc;
-                if (pt.OwnFile)
+                if (!pt.OwnFile)
                 {
-                    // 自分のファイルを持つタブは、そのファイルから読み込む（ほかのアプリで直されていても今の内容になる）
-                    if (pt.FilePath is not { Length: > 0 } own || !File.Exists(own))
+                    if (splitDocs.Count == 0) continue; // タブ分けを復元しないとき
+                    Tabs.Add(new TabState
                     {
-                        missing.Add(pt.Name);
-                        continue;
-                    }
-                    try
-                    {
-                        tabDoc = ReadLyricsFile(own);
-                    }
-                    catch (Exception)
-                    {
-                        // 読めないファイルがあっても、メインの歌詞は開く
-                        missing.Add(pt.Name);
-                        continue;
-                    }
+                        Name = pt.Name,
+                        Document = splitDocs.Dequeue(),
+                        Format = CurrentFormat,
+                        CopyFilePath = pt.FilePath,
+                    });
+                    continue;
                 }
-                else
+
+                // 自分のファイルを持つタブは、そのファイルから読み込む（ほかのアプリで直されていても今の内容になる）
+                if (pt.FilePath is not { Length: > 0 } own || !File.Exists(own))
                 {
-                    if (!restoreTabs) continue;
-                    tabDoc = TextEditModeFormat.Parse(pt.Text);
-                    FoldCommonEmojiCopies(tabDoc, path);
-                    ApplySavedLineKeys(tabDoc, pt.LineKeys);
+                    missing.Add(pt.Name);
+                    continue;
+                }
+                LyricsDocument tabDoc;
+                try
+                {
+                    tabDoc = ReadLyricsFile(own);
+                }
+                catch (Exception)
+                {
+                    // 読めないファイルがあっても、メインの歌詞は開く
+                    missing.Add(pt.Name);
+                    continue;
                 }
                 LineExportSettings.Apply(tabDoc, pt.LineSettings);
-                foreach (int i in pt.ExportedLines)
-                {
-                    if (i >= 0 && i < tabDoc.Lines.Count) tabDoc.Lines[i].Exported = true;
-                }
-                Tabs.Add(new TabState
+                MarkExported(tabDoc, pt.ExportedLines);
+                var ownTab = new TabState
                 {
                     Name = pt.Name,
                     Document = tabDoc,
-                    Format = pt.OwnFile ? FormatFromExtension(pt.FilePath!) : CurrentFormat,
+                    Format = FormatFromExtension(pt.FilePath!),
                     CopyFilePath = pt.FilePath,
-                    OwnFile = pt.OwnFile,
-                });
+                    OwnFile = true,
+                };
+                Tabs.Add(ownTab);
+                MarkTabSynced(ownTab); // ファイルから読んだばかりなので、ファイルと同じ中身
             }
             if (missing.Count > 0)
             {
@@ -440,6 +464,9 @@ public partial class MainViewModel : ObservableObject
         {
             MediaPath = null;
         }
+
+        // ここまでの内容が歌詞ファイルと同じ中身（ほかのアプリでの更新は、これと比べて読み直す）
+        MarkMainSynced();
 
         Settings.AddRecentFile(path);
         Settings.Save();
@@ -459,6 +486,16 @@ public partial class MainViewModel : ObservableObject
         if (tabRestoreNote is not null)
         {
             StatusText += tabRestoreNote;
+            _noticeBeforeCheck = StatusText; // 開いたあとのチェックの結果で消えないように（タブ分けを引き継いだ・開けなかったタブ）
+        }
+    }
+
+    /// <summary>.tttproj に保存した済マーク（行の番号）をドキュメントの行へ付ける。</summary>
+    private static void MarkExported(LyricsDocument doc, IEnumerable<int> lineIndexes)
+    {
+        foreach (int i in lineIndexes)
+        {
+            if (i >= 0 && i < doc.Lines.Count) doc.Lines[i].Exported = true;
         }
     }
 
@@ -524,6 +561,10 @@ public partial class MainViewModel : ObservableObject
         CurrentFilePath = path;
         CurrentFormat = format;
         IsModified = false;
+        _mainSyncKey = null; // 歌詞ファイルを開いたときは OpenFile の最後で覚える
+        _mainSyncFingerprint = null;
+        _fileStamps.Clear(); // 前の曲のファイルの中身は忘れる（見張りを始めるときに覚え直す）
+        NotifyWatchedFilesChanged();
         doc.AssignSplitOrderKeys(); // タブ分離を元の位置へ戻すための行位置キー
         RebuildLines();
         FoldCommonEmojiCopies(doc, path);
@@ -586,6 +627,11 @@ public partial class MainViewModel : ObservableObject
         CurrentFormat = f;
         IsModified = false;
         UpdateTitle();
+        if (_activeTab.IsMain)
+        {
+            StoreActiveTab();
+            MarkMainSynced();
+        }
         SaveProject();
         RememberSaveFolder(path);
         Settings.AddRecentFile(path);
@@ -630,10 +676,12 @@ public partial class MainViewModel : ObservableObject
 
         // 自分のファイルを持つタブ（ニコカラメーカー3 のプロジェクトのコーラスなど）は、それぞれのファイルへ
         var ownSaved = new List<string>();
+        var ownSavedTabs = new List<TabState>();
         foreach (var tab in Tabs.Where(t => t.OwnFile && t.IsModified && t.CopyFilePath is not null))
         {
             clamped += WriteLyricsFile(tab.CopyFilePath!, tab.Document, FormatFromExtension(tab.CopyFilePath!));
             ownSaved.Add(Path.GetFileName(tab.CopyFilePath!));
+            ownSavedTabs.Add(tab);
         }
 
         var main = Tabs.First(t => t.IsMain);
@@ -647,6 +695,9 @@ public partial class MainViewModel : ObservableObject
         }
         IsModified = false;
         UpdateTitle();
+        // 書いた中身を覚える（このアプリの保存は、ほかのアプリでの更新に数えない）
+        MarkMainSynced();
+        foreach (var tab in ownSavedTabs) MarkTabSynced(tab);
         SaveProject();
         RememberSaveFolder(path);
         Settings.AddRecentFile(path);
@@ -682,6 +733,7 @@ public partial class MainViewModel : ObservableObject
         AssignSlotsToSongEmoji();
         RefreshEmojiSlots();
         MarkModified();
+        if (!_activeTab.IsMain) MarkTabSynced(_activeTab); // このファイルがほかのアプリで更新されたら、このタブへ読み直す
         SaveProject();
         StatusText = $"タブ「{_activeTab.Name}」へ読み込みました: {Path.GetFileName(path)}（{doc.Lines.Count} 行。Ctrl+Z で差し替え前に戻せます）";
     }
@@ -701,6 +753,7 @@ public partial class MainViewModel : ObservableObject
             IsModified = false;
             UpdateTitle();
         }
+        if (!_activeTab.IsMain) MarkTabSynced(_activeTab); // ほかのアプリ（RhythmicaLyrics など）でこの写しを直したら、このタブへ読み直す
         SaveProject();
         StatusText = $"表示中のタブ「{_activeTab.Name}」を保存しました: {Path.GetFileName(path)}（{Document.Lines.Count} 行）{ClampedNote(clamped)}";
     }
@@ -801,7 +854,8 @@ public partial class MainViewModel : ObservableObject
         {
             project.MainText = TextEditModeFormat.Write(main.Document);
             project.MainLineKeys = main.Document.Lines.Select(l => l.SplitOrderKey).ToList();
-            project.FileFingerprint = SongProject.ComputeFingerprint(path);
+            // 歌詞ファイルと同じ中身だったときの指紋（ほかのアプリでの更新をまだ読み直していなければ、次に開いたときに読み直す）
+            project.FileFingerprint = _mainSyncFingerprint ?? SongProject.ComputeFingerprint(path);
         }
 
         project.Save(path);
