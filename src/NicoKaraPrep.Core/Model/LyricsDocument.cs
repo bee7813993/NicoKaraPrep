@@ -107,6 +107,37 @@ public sealed class LyricsDocument
         }
     }
 
+    /// <summary>
+    /// <paramref name="other"/> と、行のページのレイアウトの指定（<see cref="LyricsLine.LayoutName"/>）のほかは同じか（行の数・歌詞とタイムタグ・
+    /// 文字ごとのフォント・ほかの行の設定・メタデータと絵文字・ルビの数）。ページへのレイアウトの指定だけを戻す・やり直すときに、
+    /// 行を作り直さずに指定だけを書き戻してよいかを見る（<see cref="CopyLayoutNamesFrom"/>）。
+    /// </summary>
+    public bool SameExceptLayoutNames(LyricsDocument other)
+    {
+        if (Lines.Count != other.Lines.Count || Metadata.Count != other.Metadata.Count || EmojiEntries.Count != other.EmojiEntries.Count ||
+            UnappliedRubyEntries.Count != other.UnappliedRubyEntries.Count)
+        {
+            return false;
+        }
+        for (int i = 0; i < Lines.Count; i++)
+        {
+            if (LineSignatureWithoutLayout(Lines[i]) != LineSignatureWithoutLayout(other.Lines[i])) return false;
+        }
+        return true;
+    }
+
+    /// <summary>行のページのレイアウトの指定だけを <paramref name="other"/>（<see cref="SameExceptLayoutNames"/> が true のもの）に合わせる。</summary>
+    public void CopyLayoutNamesFrom(LyricsDocument other)
+    {
+        for (int i = 0; i < Lines.Count && i < other.Lines.Count; i++) Lines[i].LayoutName = other.Lines[i].LayoutName;
+    }
+
+    /// <summary>行の、レイアウトの指定のほかの中身（歌詞とタイムタグ・行の設定・文字ごとのフォント）を比べるための文字列。</summary>
+    private static string LineSignatureWithoutLayout(LyricsLine l) => string.Join("\u0001",
+        Formats.TextEditModeFormat.WriteLyricLine(l), l.EndTimeCs, l.Exported, l.SplitOrderKey, l.ShowBeginCs, l.ShowEndCs, l.ShowBeginOrigin, l.ShowEndOrigin,
+        l.FontSetName, l.FontSizeDelta, l.SubtitleAction?.Id, l.SubtitleAction?.Settings.ToJsonString(),
+        string.Join(",", l.Chars.Select(c => c.FontSetName)));
+
     public LyricsDocument Clone()
     {
         var d = new LyricsDocument();

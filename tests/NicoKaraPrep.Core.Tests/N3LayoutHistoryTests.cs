@@ -184,4 +184,41 @@ public class N3LayoutHistoryTests
         Assert.Equal(-10, plainTwo.EditingSettings.LineSpacePx);
         Assert.Equal(plainTwo.Settings.Index, plainTwo.EditingSettings.Index);
     }
+
+    [Fact]
+    public void 一緒に戻すものは_戻すとやり直すで記録から記録へ引き継ぐ()
+    {
+        var live = Layouts("a");
+        var history = new N3LayoutHistory();
+        var linked = new object();
+        var entry = history.Push(live, null, T0, out _);
+        entry.Linked = linked;
+        live.Add(new N3Layout { Name = "a 2" });
+
+        var undo = history.Undo(live);
+        Assert.Same(linked, undo!.Linked);
+        Assert.Equal("a:60", Names(undo.Layouts));
+        var redo = history.Redo(undo.Layouts);
+        Assert.Same(linked, redo!.Linked);
+        Assert.Equal("a:60,a 2:60", Names(redo.Layouts));
+        Assert.Same(linked, history.Undo(redo.Layouts)!.Linked);
+
+        // 一緒に戻すものの無い操作は null
+        history.Push(live, "a\n行間", T0.AddSeconds(10), out _);
+        Assert.Null(history.Undo(live)!.Linked);
+    }
+
+    [Theory]
+    [InlineData("下寄せ2行", "", "下寄せ2行 2")]
+    [InlineData("下寄せ2行", "下寄せ2行 2", "下寄せ2行 3")]
+    [InlineData("下寄せ2行 2", "下寄せ2行 2", "下寄せ2行 3")]
+    [InlineData("サビ 10", "サビ 10", "サビ 2")]
+    [InlineData("サビ 10", "サビ 2,サビ 10", "サビ 3")]
+    [InlineData("  ", "", "新しいレイアウト 2")]
+    [InlineData("2", "", "2 2")]
+    public void Ctrlドラッグの新しいレイアウトの名前は_もとの名前に番号を付ける(string name, string used, string expected)
+    {
+        var names = new HashSet<string>(used.Split(',', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal) { name };
+        Assert.Equal(expected, N3LayoutLibrary.DerivedName(name, names));
+    }
 }

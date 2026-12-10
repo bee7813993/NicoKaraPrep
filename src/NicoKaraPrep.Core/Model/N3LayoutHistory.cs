@@ -29,12 +29,19 @@ public sealed class N3LayoutHistory
 
         /// <summary>この操作で行・タブの参照を付け替えた名前（変更前, 変更後）。操作の順。</summary>
         public List<(string Old, string New)> Renames { get; } = new();
+
+        /// <summary>
+        /// この操作と一緒に戻す・やり直すもの（呼び出し側のもの。見本の Ctrl＋ドラッグで書いたページへのレイアウトの指定など）。
+        /// 戻す・やり直すたびに、記録から記録へそのまま引き継ぐ。
+        /// </summary>
+        public object? Linked { get; set; }
     }
 
     /// <summary>戻す・やり直すときに当てるもの。</summary>
     /// <param name="Layouts">一覧をこの写しにする（呼び出し側のものにしてよい新しい写し）。</param>
     /// <param name="ReferenceChanges">行・タブの参照を付け替える名前（From → To。この順に当てる）。</param>
-    public sealed record Change(List<N3Layout> Layouts, IReadOnlyList<(string From, string To)> ReferenceChanges);
+    /// <param name="Linked">その操作と一緒に戻す・やり直すもの（<see cref="Entry.Linked"/>。無ければ null）。</param>
+    public sealed record Change(List<N3Layout> Layouts, IReadOnlyList<(string From, string To)> ReferenceChanges, object? Linked = null);
 
     private readonly List<Entry> _undo = new();
     private readonly List<Entry> _redo = new();
@@ -104,12 +111,12 @@ public sealed class N3LayoutHistory
         if (_undo.Count == 0) return null;
         var entry = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
-        var now = new Entry(Copy(current));
+        var now = new Entry(Copy(current)) { Linked = entry.Linked };
         now.Renames.AddRange(entry.Renames);
         _redo.Add(now);
         _coalesceKey = null;
         var changes = entry.Renames.AsEnumerable().Reverse().Select(r => (From: r.New, To: r.Old)).ToList();
-        return new Change(Copy(entry.Layouts), changes);
+        return new Change(Copy(entry.Layouts), changes, entry.Linked);
     }
 
     /// <summary>
@@ -121,13 +128,13 @@ public sealed class N3LayoutHistory
         if (_redo.Count == 0) return null;
         var entry = _redo[^1];
         _redo.RemoveAt(_redo.Count - 1);
-        var now = new Entry(Copy(current));
+        var now = new Entry(Copy(current)) { Linked = entry.Linked };
         now.Renames.AddRange(entry.Renames);
         _undo.Add(now);
         if (_undo.Count > MaxEntries) _undo.RemoveAt(0);
         _coalesceKey = null;
         var changes = entry.Renames.Select(r => (From: r.Old, To: r.New)).ToList();
-        return new Change(Copy(entry.Layouts), changes);
+        return new Change(Copy(entry.Layouts), changes, entry.Linked);
     }
 
     /// <summary>一覧の深い写し（行ごとの左右配置の並びも写す。識別子は同じ）。</summary>

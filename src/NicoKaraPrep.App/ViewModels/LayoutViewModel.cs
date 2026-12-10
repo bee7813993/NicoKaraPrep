@@ -288,6 +288,53 @@ public sealed partial class LayoutViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// 見本で字幕の行を Ctrl を押しながらドラッグして離した: 選んでいるレイアウトは変えずに、それを写してドラッグした位置の値にした
+    /// 新しいレイアウト（名前はもとの名前＋番号）を足して選び、ページの一覧で選んでいるページがあれば、そのページにも指定する。
+    /// このビューの Ctrl+Z 1 回で、追加とページへの指定の両方を戻す。選んでいるレイアウトと違う名前・値が変わらないときは何もしない。足したら true。
+    /// </summary>
+    public bool ApplyDragAsNewLayout(N3LayoutSettings before, N3LayoutSettings after)
+    {
+        if (SelectedLayout is not { } item || item.Name != after.Name) return false;
+        string change = N3LayoutDrag.DescribeChange(before, after);
+        if (change.Length == 0) return false;
+        var entry = _history.Push(Own, null, DateTime.UtcNow, out _);
+        var pages = _selectedPages.ToList();
+        N3Layout layout = null!;
+        AsOwnChange(() => layout = _main.AddDerivedLayout(after, pages.Select(p => p.Info.Tab).Distinct().ToList()));
+        string? shownPage = PreviewPage?.Key; // 見本に出していたページ（選んでいなければ、新しいレイアウトを選んだあとも見本に出すように選ぶ）
+        var linked = new LinkedPageWrites();
+        int lines = 0;
+        bool otherTab = false, failed = false;
+        if (pages.Count > 0)
+        {
+            (lines, otherTab, failed) = WritePages(pages, (tab, indexes) =>
+            {
+                int n = _main.SetPageLinesLayout(tab, indexes, layout.Name);
+                if (n > 0) linked.Add(tab);
+                return n;
+            });
+        }
+        entry.Linked = new NewLayoutLink(linked, before.Name, layout.Name);
+        UpdateUndoState();
+        Refresh(layout.Name);
+        bool selectedShown = false;
+        if (pages.Count == 0 && Pages.FirstOrDefault(p => p.Key == shownPage) is { } shown)
+        {
+            // 新しいレイアウトを使うページはまだ無いので、選ばないと見本がほかのページに替わる。見本に出していたページを選んで見本に出し続ける
+            SelectPages(new[] { shown });
+            selectedShown = true;
+        }
+        if (failed) return true; // ページへ指定できなかった知らせを残す
+        string made = $"レイアウト設定「{before.Name}」を写して値を変えた（{change}）新しいレイアウト設定「{layout.Name}」を作り";
+        SetStatus(lines > 0
+            ? $"{made}、選んだ {pages.Count} ページ（{lines} 行）に指定しました（見本の Ctrl＋ドラッグ。Ctrl+Z で作成と指定の両方を戻せます" +
+              $"{(otherTab ? "。表示中でないタブのページにも指定しました" : "")}）{MergeOffNote()}"
+            : $"{made}ました（見本の Ctrl＋ドラッグ。ページの一覧でページを選んでいなかったので、ページへは指定していません" +
+              $"{(selectedShown ? "。見本に出していたページを選んだので、「選んだレイアウトをこのページに」で指定できます" : "")}。Ctrl+Z で戻せます）{MergeOffNote()}");
+        return true;
+    }
+
     /// <summary>「追加」: 選んでいるレイアウトの値を写して「新しいレイアウト」（重なれば 2, 3…）を足し、それを選ぶ。</summary>
     public string? AddNew()
     {
@@ -601,8 +648,8 @@ public sealed partial class LayoutViewModel : ObservableObject
             SetStatus("レイアウト設定で元に戻す操作はありません");
             return false;
         }
-        Restore(change);
-        SetStatus("レイアウト設定の変更を元に戻しました（Ctrl+Y でやり直し）");
+        string pages = Restore(change, redo: false);
+        SetStatus($"レイアウト設定の変更を元に戻しました{pages}（Ctrl+Y でやり直し）");
         return true;
     }
 
@@ -615,13 +662,16 @@ public sealed partial class LayoutViewModel : ObservableObject
             SetStatus("レイアウト設定でやり直す操作はありません");
             return false;
         }
-        Restore(change);
-        SetStatus("レイアウト設定の変更をやり直しました");
+        string pages = Restore(change, redo: true);
+        SetStatus($"レイアウト設定の変更をやり直しました{pages}");
         return true;
     }
 
-    /// <summary>記録した一覧に戻す（入れ物はそのまま、中身を入れ替える）。名前の変更で付け替えた行・タブの参照も付け替え直す。</summary>
-    private void Restore(N3LayoutHistory.Change change)
+    /// <summary>
+    /// 記録した一覧に戻す（入れ物はそのまま、中身を入れ替える）。名前の変更で付け替えた行・タブの参照も付け替え直す。
+    /// 見本の Ctrl＋ドラッグで一緒に書いたページへの指定があれば、それも戻す・やり直す（ステータスバーに添える説明を返す。無ければ空）。
+    /// </summary>
+    private string Restore(N3LayoutHistory.Change change, bool redo)
     {
         string? select = SelectedLayout?.Name;
         Own.Clear();
@@ -631,9 +681,44 @@ public sealed partial class LayoutViewModel : ObservableObject
             _main.RenameLayoutReferences(from, to);
             if (select == from) select = to;
         }
+        string note = "";
+        if (change.Linked is NewLayoutLink link)
+        {
+            // 見本の Ctrl＋ドラッグ: 一緒に書いたページへの指定も戻す・やり直し、選ぶレイアウトも、戻すならもとの、やり直すなら作ったものにする
+            if (!link.Pages.IsEmpty) note = RestorePages(link.Pages, redo);
+            select = redo ? link.NewName : link.SourceName;
+        }
         UpdateUndoState();
         MarkDirty(layouts: true);
         Refresh(select);
         EditorReloadRequested?.Invoke(this, EventArgs.Empty);
+        return note;
+    }
+
+    /// <summary>
+    /// 見本の Ctrl＋ドラッグの記録に添えるもの（<see cref="N3LayoutHistory.Entry.Linked"/>）: 一緒に書いたページへの指定（無ければ空）と、
+    /// もとのレイアウト・作ったレイアウトの名前（戻したらもとのものを、やり直したら作ったものを一覧で選ぶ）。
+    /// </summary>
+    private sealed record NewLayoutLink(LinkedPageWrites Pages, string SourceName, string NewName);
+
+    /// <summary>見本の Ctrl＋ドラッグで書いたページへの指定を戻す・やり直す（そのあとにそのタブの歌詞を変えていたら、そのタブはそのまま）。</summary>
+    private string RestorePages(LinkedPageWrites pages, bool redo)
+    {
+        int done;
+        try
+        {
+            done = redo ? pages.Redo(_main) : pages.Undo(_main);
+            // 行リストのレイアウトの表示・手動指定の印と字幕のプレビューを作り直す（一覧・ページの一覧は呼び出し側で作り直す）
+            _main.UpdateLineFonts();
+            foreach (var line in _main.Lines) line.RaiseOverrideMark();
+        }
+        catch (Exception ex)
+        {
+            return $"（エラー: ページへの指定を{(redo ? "やり直せ" : "戻せ")}ませんでした: {ex.Message}）";
+        }
+        if (done == pages.Count) return redo ? "（ページへの指定もやり直しました）" : "（ページへの指定も戻しました）";
+        return redo
+            ? "（ページへの指定は、そのあとに歌詞を変えたため、やり直していないページがあります）"
+            : "（ページへの指定は、そのあとに歌詞を変えたため、戻していないページがあります。行リストへ戻って Ctrl+Z で戻せます）";
     }
 }
