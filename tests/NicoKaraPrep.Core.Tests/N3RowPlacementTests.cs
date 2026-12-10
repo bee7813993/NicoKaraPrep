@@ -71,6 +71,47 @@ public class N3RowPlacementTests
     }
 
     [Fact]
+    public void 組_レイアウトが違えば同じ段でも文字の枠で決める()
+    {
+        // 前のページ（レイアウト 1）の行は、次のページ（レイアウト 0）の同じ段の行より上の高さに出る。
+        // 文字の枠は 50px 離れているが、縁・飾りの分を足した描画範囲は 20px 重なる
+        var upper = Area(Row(705, 760), Row(600, 720), layout: 1);
+        var lower = Area(Row(740, 900), Row(770, 880), layout: 0);
+        Assert.False(N3RowPlacement.Paired(upper, 2, lower, 2));
+        // 文字の枠が重なれば、段に関係なく組
+        Assert.True(N3RowPlacement.Paired(upper with { Box = Row(600, 790) }, 2, lower, 2));
+        Assert.True(N3RowPlacement.Paired(upper with { Box = Row(600, 790) }, 2, lower, 1));
+        // レイアウトが同じなら今までどおり、同じ段は描画範囲で決める
+        Assert.True(N3RowPlacement.Paired(upper with { Layout = 0 }, 2, lower, 2));
+    }
+
+    [Fact]
+    public void ページ衝突_1行だけのページは比べる段に出たときの場所で組にする()
+    {
+        // 1 行だけのページ（0 行目）→ 2 行のページ（2・3 行目）。0 行目の表示終了 12500 が、2 行目・3 行目の表示開始より後
+        var doc = Lyrics(
+            "[00:10:00]あ[00:12:00]",
+            "",
+            "[00:11:50]い[00:14:00]",
+            "[00:12:00]き[00:13:50]");
+        var lowerOfSingle = Area(Row(800, 900), layout: 1);   // 下の段のままなら、次のページの上の段（2 行目）と同じ場所
+        var raisedOfSingle = Area(Row(500, 600), layout: 1);  // 上の段に上げると、どの行とも重ならない
+        var settings = new PageCollisionSettings
+        {
+            SingleLineRows = new Dictionary<int, int> { [0] = 2 },
+            LineAreas = new Dictionary<int, N3LineArea> { [0] = lowerOfSingle, [2] = Area(Row(800, 900)), [3] = Area(Row(950, 1050)) },
+        };
+        // 上の段の場所が分からなければ、行の場所（下の段）で比べる
+        Assert.Contains(PageRowCollisionValidator.Validate(doc, settings), i => i.LineIndex == 2 && i.RelatedLineIndex == 0);
+        // 上の段に上げる行は、上の段の場所で比べる（重ならないので知らせない）
+        settings.SingleLineAreas = new Dictionary<int, N3SingleLineAreas> { [0] = new(lowerOfSingle, raisedOfSingle) };
+        Assert.Empty(PageRowCollisionValidator.Validate(doc, settings));
+        // 下の段のままの行は、下の段の場所で比べる
+        settings.SingleLineRows = new Dictionary<int, int> { [0] = 1 };
+        Assert.Contains(PageRowCollisionValidator.Validate(doc, settings), i => i.LineIndex == 2 && i.RelatedLineIndex == 0);
+    }
+
+    [Fact]
     public void 表示時刻_別の場所に出る行は詰めない_重なる行は今までどおり()
     {
         var doc = TwoPages();
@@ -296,6 +337,59 @@ public class N3RowPlacementTests
         Assert.Empty(PageRowCollisionValidator.Validate(doc, settings));
         settings.AllowedOverlapCs = 100; // 1.0 秒なら超えた 0.5 秒（しきい値 1 秒以下）は警告
         Assert.Equal(IssueSeverity.Warning, Assert.Single(PageRowCollisionValidator.Validate(doc, settings)).Severity);
+    }
+
+    /// <summary>
+    /// 2 行のページ（0 上の段・1 下の段）→ 別の高さに出る 1 行だけのページ（3 行目。上げても上げなくても同じ場所・別のレイアウト）→
+    /// 2 行のページ（5 上の段・6 下の段）。1 行目の表示終了は 16.28＋0.8 = 17.08 秒、3 ページ目の表示開始は 16.65−1.5 = 15.15 秒。
+    /// </summary>
+    private static LyricsDocument TwoSingleTwo(string lastLower = "[00:21:72]き[00:26:88]") => Lyrics(
+        "[00:10:00]あ[00:12:00]",
+        "[00:12:00]か[00:16:28]",
+        "",
+        "[00:14:55]さ[00:17:32]",
+        "",
+        "[00:16:65]い[00:21:58]",
+        lastLower);
+
+    private static readonly N3LineArea Elsewhere = Area(Row(500, 600), layout: 1);
+
+    [Fact]
+    public void 表示時刻_すぐ前のページに同じ場所の行が無ければさらに前のページの行と組にする()
+    {
+        var doc = TwoSingleTwo();
+        var s = Current();
+        s.LineAreas = new Dictionary<int, N3LineArea> { [0] = Upper, [1] = Lower, [3] = Elsewhere, [5] = Upper, [6] = Lower };
+        s.SingleLineAreas = new Dictionary<int, N3SingleLineAreas> { [3] = new(Elsewhere, Elsewhere) };
+        var plans = N3ShowTimePlanner.Plan(doc, s);
+        // 6 行目（下の段）は、2 ページ前の下の段の行（1 行目）が消えて表示間隔を空けてから出る（ページの表示開始 15.15 秒では重なる）
+        Assert.Equal(17080, plans[1].EndMs);
+        Assert.Equal(17380, plans[6].BeginMs);
+        Assert.Equal(15150, plans[5].BeginMs); // 上の段は 2 ページ前の上の段の行（12.8 秒に消える）と重ならない
+        Assert.Equal(new[] { (1, 6), (0, 5) }, N3ShowTimePlanner.Pairs(plans, s));
+        Assert.Empty(N3ShowTimeValidator.Validate(doc, plans, s));
+
+        // 場所を使わなければ今までどおり、すぐ前のページの同じ段だけ
+        var rowsOnly = Current();
+        Assert.DoesNotContain((1, 6), N3ShowTimePlanner.Pairs(N3ShowTimePlanner.Plan(doc, rowsOnly), rowsOnly));
+    }
+
+    [Fact]
+    public void ページ衝突_すぐ前のページに同じ場所の行が無ければさらに前のページの行と比べる()
+    {
+        // 6 行目の歌い出しを早めて（17.00 秒）、2 ページ前の 1 行目の表示終了 16.78 秒と重ねる
+        var doc = TwoSingleTwo("[00:17:00]き[00:26:88]");
+        var settings = new PageCollisionSettings
+        {
+            LineAreas = new Dictionary<int, N3LineArea> { [0] = Upper, [1] = Lower, [3] = Elsewhere, [5] = Upper, [6] = Lower },
+            SingleLineAreas = new Dictionary<int, N3SingleLineAreas> { [3] = new(Elsewhere, Elsewhere) },
+            SingleLineRows = new Dictionary<int, int> { [3] = 2 },
+        };
+        var issue = Assert.Single(PageRowCollisionValidator.Validate(doc, settings));
+        Assert.Equal((6, 1), (issue.LineIndex, issue.RelatedLineIndex));
+        Assert.Contains("ページ1→3 下から1行目", issue.Message);
+        // 歌い出しが遅ければ重ならない
+        Assert.Empty(PageRowCollisionValidator.Validate(TwoSingleTwo(), settings));
     }
 
     // ------------------------------------------------------------ タブごとの最初のフォント

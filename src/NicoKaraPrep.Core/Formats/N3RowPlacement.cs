@@ -34,14 +34,15 @@ public static class N3RowPlacement
 {
     /// <summary>
     /// 場所の分かっている前の行（段 <paramref name="prevRow"/>）と次の行（段 <paramref name="nextRow"/>）が組か。
-    /// 同じ段なら、描画範囲（ルビ・縁込み）が少しでも重なれば組。
-    /// 段が違えば、前後のページのレイアウトが同じなら組にしない（上下に隣り合う段のルビ・縁が触れるのはレイアウトどおり）。
-    /// レイアウトが違えば、文字の枠が重なるときだけ組（ほかの段の行が同じ場所に来るとき）。
+    /// 前後のページのレイアウトが同じなら、同じ段で描画範囲（ルビ・縁・飾り込み）が少しでも重なれば組。段が違えば組にしない
+    /// （上下に隣り合う段のルビ・縁が触れるのはレイアウトどおり）。
+    /// レイアウトが違えば、段に関係なく文字の枠が重なるときだけ組（段の数え方がレイアウトごとなので、同じ段でも画面の位置は違う。
+    /// ほかの段の行が同じ場所に来るときは組、別の高さに出る行のルビ・縁・飾りが触れるだけなら組にしない）。
     /// </summary>
     public static bool Paired(N3LineArea prev, int prevRow, N3LineArea next, int nextRow) =>
-        prevRow == nextRow
-            ? prev.Ink.Overlaps(next.Ink)
-            : prev.Layout != next.Layout && prev.Box.Overlaps(next.Box);
+        prev.Layout == next.Layout
+            ? prevRow == nextRow && prev.Ink.Overlaps(next.Ink)
+            : prev.Box.Overlaps(next.Box);
 
     /// <summary>
     /// 前のページの行と次のページの行の組（前の行, 次の行）。
@@ -68,6 +69,38 @@ public static class N3RowPlacement
                     ? Paired(a, prevRow, b, nextRow)
                     : prevRow == nextRow;
                 if (paired) pairs.Add((prev, next));
+            }
+        }
+        return pairs;
+    }
+
+    /// <summary>
+    /// ページ <paramref name="nextPage"/> の行と、それより前のページの行の組（前の行, 次の行）。
+    /// 場所を使うとき（<paramref name="areaAt"/> が null でない）は、すぐ前のページに組になる行の無い次の行を、さらに前のページへさかのぼり、
+    /// 組になる行のある一番近いページの行と組にする（すぐ前のページの行が別の場所に出る（1 行だけで別の高さに出るなど）とき、
+    /// 2 ページ以上前の同じ場所の行がまだ出ているあいだに次の行が出ないように）。
+    /// 場所を使わなければ、すぐ前のページの同じ段どうしだけ（<see cref="Pairs"/>。ニコカラメーカー3 と同じ）。
+    /// 並びは次の行の段の順、同じ次の行の中は前の行の段の順。
+    /// </summary>
+    /// <param name="pageAt">ページ番号からそのページの行と段を返す（行の無いページは空）。</param>
+    /// <param name="nextPage">次のページの番号（0 始まり）。</param>
+    /// <param name="areaAt">行とその段から場所を返す（分からなければ null）。</param>
+    public static List<(int Prev, int Next)> PairsWithEarlier(
+        Func<int, IEnumerable<(int Line, int Row)>> pageAt,
+        int nextPage,
+        Func<int, int, N3LineArea?>? areaAt)
+    {
+        if (nextPage <= 0) return new();
+        if (areaAt is null) return Pairs(pageAt(nextPage - 1), pageAt(nextPage), null);
+        var pairs = new List<(int, int)>();
+        foreach (var next in pageAt(nextPage).OrderBy(x => x.Row))
+        {
+            for (int p = nextPage - 1; p >= 0; p--)
+            {
+                var found = Pairs(pageAt(p), new[] { next }, areaAt);
+                if (found.Count == 0) continue;
+                pairs.AddRange(found);
+                break;
             }
         }
         return pairs;

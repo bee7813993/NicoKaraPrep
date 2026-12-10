@@ -214,21 +214,39 @@ public static class LrcFormat
     /// 文字単位のルビ情報から @Ruby エントリを生成する。
     /// 同じ親文字がすべて同じ内容（読み＋ワイプタイミング）なら時刻なしの 1 件に集約し、
     /// 内容が異なる場合は適用開始・終了時刻で区間を区切ったエントリを出力する。
+    /// @Ruby は歌詞の中の親文字すべてに当たるので、同じ親文字でルビの無い箇所があれば、
+    /// そこもルビの切り替わりとして区間の外に出す（例: 1 行目の「空」だけにルビがあり、ほかの「空」には無い）。
     /// </summary>
     public static List<RubyEntry> BuildRubyEntries(LyricsDocument doc)
     {
-        // グループ（親文字, ワイプタグ入りルビ, 時刻）を文書順に収集
-        var groups = new List<(string Parent, string Ruby, int TimeCs)>();
+        // グループ（親文字, ワイプタグ入りルビ, 時刻, ワイプの終わり, 行, 位置, 文字数）を文書順に収集
+        var groups = new List<(string Parent, string Ruby, int TimeCs, int WipeEndCs, int Line, int Start, int Length)>();
+        // 行ごとの文字（スペーサーを除く）と、各文字の位置で有効な時刻（その文字までで最後のタグ）
+        var lines = new List<(List<CharUnit> Chars, int[] Prevailing)>();
         int prevailingCs = 0;
 
         foreach (var line in doc.Lines)
         {
-            var realChars = line.Chars.Where(c => !c.IsSpacer).ToList();
+            var realChars = new List<CharUnit>();
+            var charIndex = new List<int>(); // realChars[k] の line.Chars での位置
+            for (int k = 0; k < line.Chars.Count; k++)
+            {
+                if (line.Chars[k].IsSpacer) continue;
+                realChars.Add(line.Chars[k]);
+                charIndex.Add(k);
+            }
+            var prevailing = new int[realChars.Count];
+            for (int k = 0; k < realChars.Count; k++)
+            {
+                if (realChars[k].TimeCs is int t) prevailingCs = t;
+                prevailing[k] = prevailingCs;
+            }
+            int lineIndex = lines.Count;
+            lines.Add((realChars, prevailing));
+
             int i = 0;
             while (i < realChars.Count)
             {
-                if (realChars[i].TimeCs is int t0) prevailingCs = t0;
-
                 if (!realChars[i].HasRubyInfo)
                 {
                     i++;
@@ -247,11 +265,12 @@ public static class LrcFormat
                     if (!realChars[j - 1].RubyJoinsNext) break;
                 }
 
-                int groupCs = groupTime ?? prevailingCs;
+                int groupCs = groupTime ?? prevailing[i];
                 string ruby = BuildRubyWithWipeTags(groupChars, groupCs);
                 if (ruby.Length > 0)
                 {
-                    groups.Add((string.Concat(groupChars.Select(c => c.Text)), ruby, groupCs));
+                    int wipeEndCs = WipeEndAfter(line, charIndex[j - 1]) ?? groupCs;
+                    groups.Add((string.Concat(groupChars.Select(c => c.Text)), ruby, groupCs, wipeEndCs, lineIndex, i, j - i));
                 }
                 i = j;
             }
@@ -260,34 +279,74 @@ public static class LrcFormat
         var result = new List<RubyEntry>();
         foreach (var byParent in groups.GroupBy(g => g.Parent))
         {
-            var list = byParent.ToList();
-            if (list.All(g => g.Ruby == list[0].Ruby))
+            string parent = byParent.Key;
+
+            // 親文字が出てくる箇所すべて: ルビのまとまりはその読み、それ以外（ルビが無い・別の親文字のまとまりの一部）は null
+            var spans = byParent.Select(g => (g.Line, g.Start, g.Length)).ToHashSet();
+            var occurrences = byParent.Select(g => (g.TimeCs, Ruby: (string?)g.Ruby, g.WipeEndCs, g.Line, g.Start)).ToList();
+            for (int l = 0; l < lines.Count; l++)
             {
-                result.Add(new RubyEntry(byParent.Key, list[0].Ruby));
+                var (chars, prevailing) = lines[l];
+                for (int i = 0; i < chars.Count; i++)
+                {
+                    if (!TaggedTextCommon.MatchesAt(chars, i, parent, out int len)) continue;
+                    if (spans.Contains((l, i, len))) continue;
+                    int cs = TaggedTextCommon.FirstTimeInRange(chars, i, len) ?? prevailing[i];
+                    occurrences.Add((cs, null, cs, l, i));
+                }
+            }
+
+            // 時刻の順に、読みが変わる位置を拾う。同じ時刻は区間で分けられないので、ルビのある箇所（文書順で先）を採る。
+            // 同じ読みが続くあいだの、いちばん遅いワイプの終わりも覚えておく
+            var changes = new List<(string? Ruby, int TimeCs, int WipeEndCs)>();
+            foreach (var atTime in occurrences
+                .OrderBy(o => o.TimeCs).ThenBy(o => o.Line).ThenBy(o => o.Start)
+                .GroupBy(o => o.TimeCs))
+            {
+                string? ruby = atTime.FirstOrDefault(o => o.Ruby is not null).Ruby;
+                int wipeEndCs = atTime.Where(o => o.Ruby is not null && o.Ruby == ruby)
+                    .Select(o => o.WipeEndCs).DefaultIfEmpty(atTime.Key).Max();
+                if (changes.Count > 0 && changes[^1].Ruby == ruby)
+                {
+                    changes[^1] = (ruby, changes[^1].TimeCs, Math.Max(changes[^1].WipeEndCs, wipeEndCs));
+                    continue;
+                }
+                changes.Add((ruby, atTime.Key, wipeEndCs));
+            }
+
+            if (changes.Count == 1)
+            {
+                result.Add(new RubyEntry(parent, changes[0].Ruby!));
                 continue;
             }
 
-            // 読みが変わる位置ごとにエントリ化し、適用区間で完全に区切る:
-            // 各エントリの適用終了 = 次のエントリの適用開始（最初は開始なし、最後は終了なし）。
+            // 読みが変わる位置ごとにエントリ化し、適用区間で区切る:
+            // 各エントリの適用終了 = 次の切り替わりの時刻（最初は開始なし、最後は終了なし）。ルビの無い区間にはエントリを出さない。
             // 区間を閉じずに複数エントリを出すと、ニコカラメーカーが
             // 「ルビ情報が複数存在するため、適切なルビを選択できていない場合があります」と警告する。
-            var changes = new List<(string Ruby, int TimeCs)>();
-            string? lastRuby = null;
-            foreach (var g in list)
-            {
-                if (g.Ruby == lastRuby) continue;
-                changes.Add((g.Ruby, g.TimeCs));
-                lastRuby = g.Ruby;
-            }
+            // ただし同時ワイプで次の切り替わりがワイプの途中に来るときは、適用終了をワイプの終わりまで延ばす
+            // （ワイプの途中で区間が終わるとルビが付かない。重なった区間は、当たるもののうち開始の遅いものが使われる。
+            //   RhythmicaLyrics の「ルビ拡張規格でタイムタグ出力」ver.5 と同じ）。
             for (int k = 0; k < changes.Count; k++)
             {
+                if (changes[k].Ruby is not string ruby) continue;
                 int? start = k == 0 ? null : changes[k].TimeCs;
-                int? end = k + 1 < changes.Count ? changes[k + 1].TimeCs : null;
-                result.Add(new RubyEntry(byParent.Key, changes[k].Ruby, start, end));
+                int? end = k + 1 < changes.Count ? Math.Max(changes[k + 1].TimeCs, changes[k].WipeEndCs) : null;
+                result.Add(new RubyEntry(parent, ruby, start, end));
             }
         }
 
         result.AddRange(doc.UnappliedRubyEntries);
         return result;
+    }
+
+    /// <summary>行の <paramref name="lastCharIndex"/> 番目の文字の後で最初のタグの時刻（ワイプの終わり）。無ければ行末のタグ。</summary>
+    private static int? WipeEndAfter(LyricsLine line, int lastCharIndex)
+    {
+        for (int k = lastCharIndex + 1; k < line.Chars.Count; k++)
+        {
+            if (line.Chars[k].TimeCs is int t) return t;
+        }
+        return line.EndTimeCs;
     }
 }

@@ -158,6 +158,100 @@ public class LrcFormatTests
     }
 
     [Fact]
+    public void ルビ生成_同じ親文字でルビの無い箇所は区間の外に出す()
+    {
+        // 1 行目と 3 行目の「空」だけにルビ「ぞら」があり、2 行目の「空」には無い
+        var doc = new LyricsDocument();
+        var line1 = LrcFormat.ParseLyricLine("[00:01:00]星[00:02:00]空[00:03:00]");
+        line1.Chars[0].Ruby = "ほし";
+        line1.Chars[1].Ruby = "ぞら";
+        var line2 = LrcFormat.ParseLyricLine("[00:10:00]星[00:11:00]空[00:12:00]");
+        line2.Chars[0].Ruby = "せい";
+        var line3 = LrcFormat.ParseLyricLine("[00:20:00]星[00:21:00]空[00:22:00]");
+        line3.Chars[0].Ruby = "ほし";
+        line3.Chars[1].Ruby = "ぞら";
+        doc.Lines.Add(line1);
+        doc.Lines.Add(line2);
+        doc.Lines.Add(line3);
+
+        var sora = LrcFormat.BuildRubyEntries(doc).Where(e => e.Parent == "空").ToList();
+        Assert.Equal(2, sora.Count);
+        Assert.Equal(("ぞら", (int?)null, (int?)1100), (sora[0].Ruby, sora[0].StartCs, sora[0].EndCs));
+        Assert.Equal(("ぞら", (int?)2100, (int?)null), (sora[1].Ruby, sora[1].StartCs, sora[1].EndCs));
+
+        // 書き出して読み戻すと、2 行目の「空」はルビ無しのまま
+        var doc2 = LrcFormat.Parse(LrcFormat.Write(doc));
+        Assert.Equal("ぞら", doc2.Lines[0].Chars[1].Ruby);
+        Assert.Null(doc2.Lines[1].Chars[1].Ruby);
+        Assert.Equal("せい", doc2.Lines[1].Chars[0].Ruby);
+        Assert.Equal("ぞら", doc2.Lines[2].Chars[1].Ruby);
+    }
+
+    [Fact]
+    public void ルビ生成_ルビのある箇所が前だけ後ろだけなら片側だけ区切る()
+    {
+        var before = new LyricsDocument();
+        var b1 = LrcFormat.ParseLyricLine("[00:01:00]風[00:02:00]");
+        b1.Chars[0].Ruby = "かぜ";
+        before.Lines.Add(b1);
+        before.Lines.Add(LrcFormat.ParseLyricLine("[00:10:00]風[00:11:00]"));
+        var e1 = Assert.Single(LrcFormat.BuildRubyEntries(before));
+        Assert.Equal(("かぜ", (int?)null, (int?)1000), (e1.Ruby, e1.StartCs, e1.EndCs));
+
+        var after = new LyricsDocument();
+        after.Lines.Add(LrcFormat.ParseLyricLine("[00:01:00]風[00:02:00]"));
+        var a2 = LrcFormat.ParseLyricLine("[00:10:00]風[00:11:00]");
+        a2.Chars[0].Ruby = "かぜ";
+        after.Lines.Add(a2);
+        var e2 = Assert.Single(LrcFormat.BuildRubyEntries(after));
+        Assert.Equal(("かぜ", (int?)1000, (int?)null), (e2.Ruby, e2.StartCs, e2.EndCs));
+    }
+
+    [Fact]
+    public void ルビ生成_別の親文字のまとまりの一部も区間の外に出す()
+    {
+        // 「今」だけのルビと、「今日」で 1 つのルビ。「今日」の「今」に「いま」が当たらないようにする
+        var doc = new LyricsDocument();
+        var line1 = LrcFormat.ParseLyricLine("[00:01:00]今[00:02:00]");
+        line1.Chars[0].Ruby = "いま";
+        var line2 = LrcFormat.ParseLyricLine("[00:10:00]今[00:10:50]日[00:11:00]");
+        line2.Chars[0].Ruby = "きょう";
+        line2.Chars[0].RubyJoinsNext = true;
+        line2.Chars[1].Ruby = "";
+        doc.Lines.Add(line1);
+        doc.Lines.Add(line2);
+
+        var entries = LrcFormat.BuildRubyEntries(doc);
+        var ima = Assert.Single(entries, e => e.Parent == "今");
+        Assert.Equal(("いま", (int?)null, (int?)1000), (ima.Ruby, ima.StartCs, ima.EndCs));
+        var kyou = Assert.Single(entries, e => e.Parent == "今日");
+        Assert.Equal(("きょう", (int?)null, (int?)null), (kyou.Ruby, kyou.StartCs, kyou.EndCs));
+    }
+
+    [Fact]
+    public void ルビ生成_同時ワイプで切り替わりがワイプの途中なら終了をワイプの終わりまで延ばす()
+    {
+        // 1 行目の「可(お)」は 00:01:00〜00:05:00 でワイプし、その途中の 00:03:00 に 2 行目の「可愛(かわ)」が始まる
+        var doc = new LyricsDocument();
+        var line1 = LrcFormat.ParseLyricLine("[00:01:00]可[00:05:00]");
+        line1.Chars[0].Ruby = "お";
+        var line2 = LrcFormat.ParseLyricLine("[00:03:00]可[00:03:50]愛[00:04:00]");
+        line2.Chars[0].Ruby = "かわ";
+        line2.Chars[0].RubyJoinsNext = true;
+        line2.Chars[1].Ruby = "";
+        doc.Lines.Add(line1);
+        doc.Lines.Add(line2);
+
+        var entries = LrcFormat.BuildRubyEntries(doc);
+        var o = Assert.Single(entries, e => e.Parent == "可");
+        Assert.Equal(("お", (int?)null, (int?)500), (o.Ruby, o.StartCs, o.EndCs));
+
+        var doc2 = LrcFormat.Parse(LrcFormat.Write(doc));
+        Assert.Equal("お", doc2.Lines[0].Chars[0].Ruby);
+        Assert.Equal("かわ", doc2.Lines[1].Chars[0].Ruby);
+    }
+
+    [Fact]
     public void ルビ生成_文字ごとワイプのタグを埋め込む()
     {
         // 躓(つまづ): チェック3（補助タグ2つ）→ つ[+11]ま[+31]づ（グループ先頭からの相対時刻）

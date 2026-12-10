@@ -40,9 +40,10 @@ public sealed class N3ShowTimeSettings
 
     /// <summary>
     /// 行の画面上の場所（行の添字 → 描画範囲・文字の枠・ページのレイアウト。字幕のプレビューと同じ並べ方）。
-    /// 前後のページの行は、場所で組にして詰める（<see cref="N3RowPlacement.Paired"/>: 同じ段は描画範囲が少しでも重なれば組、
-    /// 段が違えばレイアウトが違うページの間で文字の枠が重なるときだけ組。ニコカラメーカー3 には無い NicoKaraPrep の機能）。
-    /// null = ニコカラメーカー3 と同じく段だけで組にする。場所の無い行も段だけで決める（<see cref="N3RowPlacement.Pairs"/>）。
+    /// 前後のページの行は、場所で組にして詰める（<see cref="N3RowPlacement.Paired"/>: レイアウトが同じページの間は同じ段で描画範囲が
+    /// 少しでも重なれば組、レイアウトが違うページの間は段に関係なく文字の枠が重なるときだけ組。ニコカラメーカー3 には無い NicoKaraPrep の機能）。
+    /// すぐ前のページに同じ場所の行が無い行は、さらに前のページの同じ場所の行と組にする（<see cref="N3RowPlacement.PairsWithEarlier"/>）。
+    /// null = ニコカラメーカー3 と同じく、すぐ前のページの同じ段だけで組にする。場所の無い行も段だけで決める（<see cref="N3RowPlacement.Pairs"/>）。
     /// 1 行だけのページの行は、<see cref="SingleLineAreas"/> があればそちらを使う。
     /// </summary>
     public IReadOnlyDictionary<int, N3LineArea>? LineAreas { get; set; }
@@ -184,13 +185,15 @@ public static class N3ShowTimePlanner
             if (SingleLineOptions(pages[pi], s) is int single) rowOf[single] = 1;
         }
 
-        // 前のページの行と次のページの行の組を詰める（trial があれば、その行をその段に置いたものとして組を決める）
+        // 前のページの行と次のページの行の組を詰める（trial があれば、その行をその段に置いたものとして組を決める）。
+        // 場所で組にするときは、すぐ前のページに同じ場所の行が無い次の行は、さらに前のページの同じ場所の行と組にする
+        // （表示時刻を決められない行は組にしない。<see cref="Pairs(IReadOnlyDictionary{int, N3LinePlan}, N3ShowTimeSettings)"/> と同じ）
         void ResolvePage(PairState st, int p, (int Line, int Row)? trial = null)
         {
             int RowOf(int i) => trial is { } t && t.Line == i ? t.Row : rowOf[i];
             Func<int, int, N3LineArea?>? areaAt = s.LineAreas is null ? null : s.PlacedArea;
-            var pairs = N3RowPlacement.Pairs(
-                pages[p].Select(i => (i, RowOf(i))), pages[p + 1].Select(i => (i, RowOf(i))), areaAt);
+            var pairs = N3RowPlacement.PairsWithEarlier(
+                q => pages[q].Where(st.Begins.ContainsKey).Select(i => (i, RowOf(i))), p + 1, areaAt);
             // 次の行ごとに、前の行は表示終了の遅いものから詰める（遅い行に合わせて次の行を遅らせれば、ほかの前の行は削らずに済む）
             foreach (var group in pairs.GroupBy(x => x.Next))
             {
@@ -275,7 +278,8 @@ public static class N3ShowTimePlanner
 
     /// <summary>
     /// 計算した表示時刻（<see cref="Plan"/> の結果のページと段）での、前後のページの行の組（前の行, 次の行）。
-    /// 表示時刻の計算で詰めた組と同じ（チェック・行設定の説明で使う）。
+    /// 表示時刻の計算で詰めた組と同じ（チェック・行設定の説明で使う）。場所で組にするときは、すぐ前のページに同じ場所の行が無い行を
+    /// さらに前のページの行と組にする（<see cref="N3RowPlacement.PairsWithEarlier"/>）。
     /// </summary>
     public static List<(int Prev, int Next)> Pairs(IReadOnlyDictionary<int, N3LinePlan> plans, N3ShowTimeSettings s)
     {
@@ -284,11 +288,11 @@ public static class N3ShowTimePlanner
             .GroupBy(p => p.PageIndex)
             .ToDictionary(g => g.Key, g => g.Select(p => (p.LineIndex, p.Row)).ToList());
         Func<int, int, N3LineArea?>? areaAt = s.LineAreas is null ? null : s.PlacedArea;
+        var none = new List<(int, int)>();
         var pairs = new List<(int, int)>();
-        foreach (var (page, lines) in byPage.OrderBy(x => x.Key))
+        foreach (int page in byPage.Keys.OrderBy(k => k))
         {
-            if (!byPage.TryGetValue(page + 1, out var nextLines)) continue;
-            pairs.AddRange(N3RowPlacement.Pairs(lines, nextLines, areaAt));
+            pairs.AddRange(N3RowPlacement.PairsWithEarlier(q => byPage.GetValueOrDefault(q, none), page, areaAt));
         }
         return pairs;
     }

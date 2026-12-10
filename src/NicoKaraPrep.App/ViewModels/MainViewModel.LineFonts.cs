@@ -31,7 +31,8 @@ public partial class MainViewModel
 
     /// <summary>
     /// タブの名前 → 行の画面上の場所（行の添字 → 描画範囲・文字の枠・ページのレイアウト。字幕の画面の px）。
-    /// <see cref="UpdateLineFonts"/> で字幕のプレビューと同じ並べ方から作り直す（1 行だけのページの行は、決めた段に出たときの場所）。
+    /// <see cref="UpdateLineFonts"/> で字幕のプレビューと同じ並べ方から作り直す（1 行だけのページの行は下の段に出たときの場所。
+    /// 上の段に上げたときの場所は <see cref="_singleLineAreas"/>）。
     /// 表示時刻の計算とチェックで、前後のページの行を場所で組にするのに使う
     /// （<see cref="N3ShowTimeSettings.LineAreas"/>・<see cref="N3RowPlacement.Paired"/>。設定 <see cref="AppSettings.N3LayoutAwareRows"/>）。
     /// </summary>
@@ -56,6 +57,10 @@ public partial class MainViewModel
     /// <summary>表示中のタブの行の画面上の四角（設定で切っていれば null）。</summary>
     private IReadOnlyDictionary<int, N3LineArea>? CurrentLineAreas() =>
         Settings.N3LayoutAwareRows ? _lineAreas.GetValueOrDefault(_activeTab.Name) : null;
+
+    /// <summary>表示中のタブの、1 行だけのページの行の下の段と上の段の場所（設定で切っていれば null）。</summary>
+    private IReadOnlyDictionary<int, N3SingleLineAreas>? CurrentSingleLineAreas() =>
+        Settings.N3LayoutAwareRows ? _singleLineAreas.GetValueOrDefault(_activeTab.Name) : null;
 
     /// <summary>字幕のプレビューの材料（チェックのたびに作り直す。プレビューを切っていれば null）。</summary>
     public SubtitlePreviewModel? PreviewModel { get; private set; }
