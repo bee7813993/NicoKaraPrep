@@ -108,13 +108,24 @@ public partial class MainViewModel
 
     /// <summary>
     /// タブの歌詞を 1 つ戻す（その 元に戻す の履歴のいちばん上が <paramref name="expected"/> のときだけ。ほかの操作を戻さないように）。
-    /// 表示中のタブは <see cref="Undo"/> と同じ。表示中でないタブは、タブを切り替えずに戻す（やり直しの履歴もそのタブに積む）。戻したら true。
+    /// 表示中のタブは、戻す先とページのレイアウトの指定だけが違えば、行を作り直さずにその指定だけを書き戻す（行リストの表示位置・選択を保つ）。
+    /// そうでなければ <see cref="Undo"/> と同じ。表示中でないタブは、タブを切り替えずに戻す（やり直しの履歴もそのタブに積む）。戻したら true。
     /// レイアウト設定の操作と一緒に書いたページへのレイアウトの指定を、その操作を戻すときに一緒に戻すのに使う（<see cref="LinkedPageWrites"/>）。
     /// </summary>
     public bool UndoTabIf(TabState tab, LyricsDocument expected)
     {
         if (!Tabs.Contains(tab) || tab.UndoStack.Count == 0 || !ReferenceEquals(tab.UndoStack[^1], expected)) return false;
-        if (ReferenceEquals(tab, _activeTab)) return Undo();
+        if (ReferenceEquals(tab, _activeTab))
+        {
+            if (!Document.SameExceptLayoutNames(expected)) return Undo();
+            UndoSerial++;
+            tab.RedoStack.Add(Document.Clone());
+            Document.CopyLayoutNamesFrom(expected);
+            tab.UndoStack.RemoveAt(tab.UndoStack.Count - 1);
+            MarkModified();
+            SaveProject();
+            return true;
+        }
         tab.RedoStack.Add(tab.Document.Clone());
         tab.Document = expected;
         tab.UndoStack.RemoveAt(tab.UndoStack.Count - 1);
@@ -127,7 +138,18 @@ public partial class MainViewModel
     public bool RedoTabIf(TabState tab, LyricsDocument expected)
     {
         if (!Tabs.Contains(tab) || tab.RedoStack.Count == 0 || !ReferenceEquals(tab.RedoStack[^1], expected)) return false;
-        if (ReferenceEquals(tab, _activeTab)) return Redo();
+        if (ReferenceEquals(tab, _activeTab))
+        {
+            if (!Document.SameExceptLayoutNames(expected)) return Redo();
+            UndoSerial++;
+            tab.UndoStack.Add(Document.Clone());
+            if (tab.UndoStack.Count > MaxUndo) tab.UndoStack.RemoveAt(0);
+            Document.CopyLayoutNamesFrom(expected);
+            tab.RedoStack.RemoveAt(tab.RedoStack.Count - 1);
+            MarkModified();
+            SaveProject();
+            return true;
+        }
         tab.UndoStack.Add(tab.Document.Clone());
         if (tab.UndoStack.Count > MaxUndo) tab.UndoStack.RemoveAt(0);
         tab.Document = expected;
