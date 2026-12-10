@@ -1,0 +1,13 @@
+diff --git a/html/apps/NicoKaraPrep/manual.html b/html/apps/NicoKaraPrep/manual.html
+index d128c3e..29a967f 100644
+--- a/html/apps/NicoKaraPrep/manual.html
++++ b/html/apps/NicoKaraPrep/manual.html
+@@ -170,7 +170,7 @@
+         <p class="section-label">USER GUIDE</p>
+         <h1>にこぷれっぷ 使い方マニュアル</h1>
+         <p>RhythmicaLyrics で作ったタイムタグ付き歌詞を、ニコカラメーカー3 向けに加工するための Windows アプリです。アイコン（@Emoji）の挿入をキーボードだけで素早く行い、ページ間のタイムタグ重なり・1 行の横幅をチェックしながら行を整え、パート分けなどで行を選んで切り出す——ニコカラ制作の下ごしらえを支援します。フォント設定・レイアウト・字幕アクション・表示時刻まで決めて、ニコカラメーカー3 で「開いてプレビュー・出力するだけ」のプロジェクト（n3proj）として書き出すこともできます。</p>
+-        <p>このマニュアルは版 0.2.0 に合わせています。</p>
++        <p>このマニュアルは版 0.4.0 に合わせています。</p>
+         <p><a class="back-to-team" href="index.html">← にこぷれっぷ の紹介ページへ</a></p>
+       </div>
+     </header>
