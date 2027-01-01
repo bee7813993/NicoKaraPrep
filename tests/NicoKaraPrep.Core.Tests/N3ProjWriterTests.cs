@@ -113,6 +113,67 @@ public class N3ProjWriterTests
         AssertChar(chars[2], "も", 1000, 2000);
     }
 
+    // ニコカラメーカー3 は、読み込むときに時刻の無い所（-1）を前後から補う。補えない行（1 文字も時刻の無い最後の歌詞行・続けて 2 行・
+    // 文字の無い歌詞行）が 1 つでもあると例外で止まり、その曲のすべての行でルビと文字の時刻の補完が抜ける。
+    [Fact]
+    public void タイムタグの無い行_全部の文字の時刻が補えるように次の行の始まりか前の行の終わりの時刻を付ける()
+    {
+        // 最後の歌詞行（後ろに時刻のある行が無い）: 前の行の最後のタグ
+        var tail = Build(Doc("[00:01:00]あ[00:02:00]", "", "(ab)"));
+        AssertChar(Chars(tail, 3)[0], "(", 2000, -1);
+        AssertChar(Chars(tail, 3)[1], "a", -1, -1);
+        AssertChar(Chars(tail, 3)[3], ")", -1, 2000);
+        Assert.Equal("(ab)", tail[3]!["Raw"]!.GetValue<string>());
+        Assert.Equal(-1, tail[3]!["ShowBeginTime"]!.GetValue<int>()); // 表示時刻は決められないまま（字幕に出ない）
+
+        // 途中の行が 2 行続く: どちらも次の時刻のある行の最初のタグ
+        var middle = Build(Doc("[00:01:00]あ[00:02:00]", "い", "うえ", "[00:05:00]お[00:06:00]"));
+        AssertChar(Chars(middle, 1)[0], "い", 5000, 5000);
+        AssertChar(Chars(middle, 2)[0], "う", 5000, -1);
+        AssertChar(Chars(middle, 2)[1], "え", -1, 5000);
+
+        // どの行にも時刻が無い: 0 秒
+        AssertChar(Chars(Build(Doc("あ")), 0)[0], "あ", 0, 0);
+
+        // 行末のタグだけの行: 行頭のタグの無い文字と同じく、最初のタグの時刻に始まり同じ時刻に終わる
+        AssertChar(Chars(Build(Doc("あ[00:03:00]")), 0)[0], "あ", 3000, 3000);
+    }
+
+    [Fact]
+    public void 文字の無いタグだけの行は空白1文字の歌詞行にする()
+    {
+        var lines = Build(Doc("[00:01:00]あ[00:02:00]", "[00:03:00][00:04:00]", "[00:05:00]い[00:06:00]"));
+        Assert.Equal(new List<int> { 1, 1, 1, 0 }, Kinds(lines));
+        AssertChar(Assert.Single(Chars(lines, 1)), " ", 3000, 4000);
+    }
+
+    [Fact]
+    public void タイムタグの無い行は行番号を付けて警告する()
+    {
+        List<string> Warnings(LyricsDocument doc)
+        {
+            var warnings = new List<string>();
+            N3ProjWriter.BuildProjectJson(@"C:\v\song.n3proj", new[] { Tab("メイン", doc, @"C:\v\song.lrc") },
+                new N3ProjExportOptions(), null, warnings, out _, out _);
+            return warnings;
+        }
+
+        Assert.Empty(Warnings(Doc("[00:01:00]あ[00:02:00]", "", "[00:03:00]い[00:04:00]")));
+
+        string one = Assert.Single(Warnings(Doc("[00:01:00]あ[00:02:00]", "", "(ab)")));
+        Assert.Contains("メイン", one);
+        Assert.Contains("3行目「(ab)」", one);
+
+        string many = Assert.Single(Warnings(Doc("[00:01:00]あ[00:02:00]", "い", "う", "え", "お", "か")));
+        Assert.Contains("2行目「い」・3行目「う」・4行目「え」・ほか 2 行", many);
+
+        // 表示時刻を持たせた行は字幕に出るので知らせない
+        var shown = Doc("[00:01:00]あ[00:02:00]", "", "(ab)");
+        shown.Lines[2].ShowBeginCs = 300;
+        shown.Lines[2].ShowEndCs = 500;
+        Assert.Empty(Warnings(shown));
+    }
+
     // ------------------------------------------------------------ 行種別
 
     [Fact]

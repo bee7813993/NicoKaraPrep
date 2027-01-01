@@ -293,6 +293,7 @@ public static class N3ProjWriter
             var layoutResolver = new LayoutResolver(layoutInfos, src.Tab.LayoutName, options.LayoutSelectableBegin, options.LayoutSelectableEnd, warnings, src.Tab.Name);
             var lines = BuildLineInfos(src.Tab.Document, show, options.EmojiEntries, fontResolver, layoutResolver, defaultAction, ver, out int count, sizeVariants, height);
             lineCount += count;
+            if (UntimedLinesWarning(src.Tab) is string untimed) warnings.Add(untimed);
             infos.Add(BuildLyricsInfo(src, t, projectDir, lines, show, ver));
         }
         fontCount = fonts.Count;
@@ -445,7 +446,13 @@ public static class N3ProjWriter
             {
                 for (int u = 0; u < fontByUnit.Length; u++) fontByUnit[u] = sizeVariants.Get(fontByUnit[u], delta);
             }
-            var chars = BuildCharInfos(tokens, fontByUnit, line.EndTimeCs);
+            var chars = BuildCharInfos(tokens, fontByUnit, line.EndTimeCs ?? (IsUntimed(line) ? UntimedLineCs(doc, i) : null));
+            if (chars.Count == 0)
+            {
+                // タグだけの行: 文字の無い歌詞行はニコカラメーカー3 が読み込めない（UntimedLineCs と同じ例外になる）ので、空白 1 文字にする
+                var blank = new Token(" ", false, line.GetFirstTimeCs() ?? UntimedLineCs(doc, i), 0);
+                chars = BuildCharInfos(new List<Token> { blank }, fontByUnit, line.GetLastTimeCs() ?? blank.TagCs);
+            }
             plans.TryGetValue(i, out var plan);
             var action = normalizedDefault;
             if (line.SubtitleAction is { Id.Length: > 0 } own)
@@ -478,6 +485,44 @@ public static class N3ProjWriter
             arr.Add(LineInfo(0, new JsonArray(), -1, -1, "", NoActionSettings(ver), -1, "", ver));
         }
         return arr;
+    }
+
+    /// <summary>タイムタグが 1 つも無い歌詞行か。</summary>
+    private static bool IsUntimed(LyricsLine line) => !line.IsEmpty && line.GetLastTimeCs() is null;
+
+    /// <summary>
+    /// タイムタグの無い行の文字に付ける時刻（10ms 単位）: 次の時刻のある行の最初のタグ、無ければ前の時刻のある行の最後のタグ、どちらも無ければ 0。
+    /// ニコカラメーカー3 は読み込むときに時刻の無い所（-1）を前後から補うが、補えない行が 1 つでもあると例外で止まり、
+    /// その曲のすべての行でルビの適用と文字の時刻の補完が抜ける（Ver 13.90 の動作ログの LoadAtTagsAsync の例外で確認）。
+    /// 行末のタグの無い前の行の終わりはこの時刻で補われるので、タグの無い行が無いときと同じになるように選ぶ。
+    /// </summary>
+    private static int UntimedLineCs(LyricsDocument doc, int index)
+    {
+        for (int i = index + 1; i < doc.Lines.Count; i++)
+        {
+            if (doc.Lines[i].GetFirstTimeCs() is int next) return next;
+        }
+        for (int i = index - 1; i >= 0; i--)
+        {
+            if (doc.Lines[i].GetLastTimeCs() is int prev) return prev;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// タイムタグが 1 つも無い行の警告（無ければ null）。表示時刻を決められず字幕に出ない行だけを数える（表示時刻を行に持たせた行は出る）。
+    /// </summary>
+    private static string? UntimedLinesWarning(N3ProjExportTab tab)
+    {
+        const int maxListed = 3;
+        var lines = tab.Document.Lines
+            .Select((line, i) => (Line: line, Number: i + 1))
+            .Where(x => IsUntimed(x.Line) && x.Line.ShowBeginCs is null && x.Line.ShowEndCs is null)
+            .ToList();
+        if (lines.Count == 0) return null;
+        string listed = string.Join("・", lines.Take(maxListed).Select(x => $"{x.Number}行目「{x.Line.GetDisplayText()}」"));
+        if (lines.Count > maxListed) listed += $"・ほか {lines.Count - maxListed} 行";
+        return $"タブ「{tab.Name}」にタイムタグの無い行があります（{listed}）。この行はニコカラメーカー3 の字幕に出ません";
     }
 
     /// <summary>歌詞行を構成する単位（1 文字、またはインライングラフィックスの置き換え文字列全体）。</summary>
@@ -515,7 +560,7 @@ public static class N3ProjWriter
     /// <summary>
     /// トークン列を LyricsCharInfos に変換する。同じタグ区間の文字グループは
     /// 先頭 (開始, -1)・中間 (-1, -1)・末尾 (-1, 終了)、1 文字なら (開始, 終了) とする（ニコカラメーカーと同じ）。
-    /// 行頭のタグの無いグループは開始・終了とも最初のタグの時刻、行末のタグの無いグループは終了なし (-1)。
+    /// 行頭のタグの無いグループは開始・終了とも最初のタグの時刻（行末のタグしか無い行も同じ）、行末のタグの無いグループは終了なし (-1)。
     /// </summary>
     internal static JsonArray BuildCharInfos(List<Token> tokens, int[] fontByUnit, int? lineEndCs)
     {
@@ -556,6 +601,7 @@ public static class N3ProjWriter
             }
             group.Add(t);
         }
+        if (begin < 0 && lineEndCs is int only) begin = only * 10;
         Flush(lineEndCs is int le ? le * 10 : -1);
         return arr;
     }
